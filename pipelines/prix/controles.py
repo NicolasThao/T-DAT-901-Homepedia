@@ -39,7 +39,7 @@ def contexte(nom):
     """(spark, url) ; url("bronze/dvf/2022.csv.gz") donne l'adresse du fichier dans le lac.
 
     Paramètres lus par parametre() :
-    - HOMEPEDIA_URL_LAC défini (ex. s3a://homepedia) : adresse directe, session Spark existante ;
+    - HOMEPEDIA_URL_LAC défini (ex. s3a://project-<id>/homepedia) : adresse directe, session Spark existante ;
     - SDK OVHcloud présent (forepaas) : source Buckets HOMEPEDIA_SOURCE (défaut « homepedia ») ;
     - sinon, local : dossier HOMEPEDIA_LAC (défaut data/lac à la racine du dépôt).
     """

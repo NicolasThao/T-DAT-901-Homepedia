@@ -184,7 +184,7 @@ laisser de notebook ouvert ni d'action en mode *always-up* : ils consomment le v
 
 | Symptôme | Cause probable | Correction |
 |---|---|---|
-| erreur sur `connect("dwh/homepedia/")` ou `get_spark_url` | nom technique de la source ≠ `homepedia`, ou chaîne de connexion différente pour une source sans fichier | renseigner `HOMEPEDIA_SOURCE` ; à défaut, `HOMEPEDIA_URL_LAC=s3a://homepedia` (adresse directe, contourne le SDK) |
+| erreur sur `connect("dwh/homepedia/")` ou `get_spark_url` | nom technique de la source ≠ `homepedia`, ou chaîne de connexion différente pour une source sans fichier | renseigner `HOMEPEDIA_SOURCE` ; à défaut, `HOMEPEDIA_URL_LAC=s3a://project-<id>/homepedia` (adresse directe, contourne le SDK ; le lac est un dossier du bucket racine, cf. R2) |
 | `AccessDenied` depuis `db/ovh.py` | rôle du compte de service sans accès au bucket | donner au compte R3 un rôle sur le projet (`iam-roles-conditions.md`), ou utiliser les clés API de son utilisateur |
 | mémoire insuffisante à l'étape 1 | 4 années d'un coup | plus d'exécuteurs ou de DPU par exécuteur ; pour un essai, `HOMEPEDIA_ANNEES=2025` sur **les 3 actions** (sinon les contrôles échouent), mais ne pas `recuperer` ce lot : il remplacerait les 4 années de l'app par une seule |
 | `recuperer` : « lot refusé » | contrôles en échec ou lot or plus récent que le rapport | lire `or/controles` (`db/ovh.py etat`), corriger, relancer le workflow |
