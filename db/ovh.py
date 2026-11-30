@@ -10,7 +10,7 @@ Passerelle entre le poste local et le lac du pipeline prix (bucket OVHcloud Data
 Le chargement remplace toute la table en une transaction (rejouable) ; `_source` dit d'où viennent les chiffres.
 
 Accès au bucket (db/.env, cf. db/.env.example ; clés API générées dans l'IAM de Data Platform) :
-  OVH_S3_ENDPOINT=https://<projet>.eu.dataplatform.ovh.net/datastore   OVH_BUCKET=homepedia
+  OVH_S3_ENDPOINT=https://<projet>.eu.dataplatform.ovh.net/datastore   OVH_BUCKET=project-<id>/homepedia
   OVH_ACCESS_KEY=...   OVH_SECRET_KEY=...
 """
 
@@ -63,7 +63,11 @@ class LacOVH:
         manquantes = [k for k in ("OVH_S3_ENDPOINT", "OVH_ACCESS_KEY", "OVH_SECRET_KEY", "OVH_BUCKET") if not env.get(k)]
         if manquantes:
             raise SystemExit(f"db/.env : variables manquantes {manquantes} (cf. db/.env.example)")
-        self.bucket = env["OVH_BUCKET"]
+        # Un « bucket » créé dans Lakehouse Manager n'est pas un bucket S3 : c'est un dossier du bucket racine
+        # project-<id> (constaté le 2026-11-30). OVH_BUCKET vaut donc « project-<id>/homepedia » ; le préfixe est
+        # ajouté à chaque clé et retiré des listes, le reste du code manipule « bronze/... », « or/... ».
+        self.bucket, _, dossier = env["OVH_BUCKET"].partition("/")
+        self.prefixe = dossier.strip("/") + "/" if dossier.strip("/") else ""
         self.s3 = boto3.client(
             "s3", endpoint_url=env["OVH_S3_ENDPOINT"], region_name="forepaas",
             aws_access_key_id=env["OVH_ACCESS_KEY"], aws_secret_access_key=env["OVH_SECRET_KEY"],
@@ -72,21 +76,22 @@ class LacOVH:
     def taille(self, cle):
         from botocore.exceptions import ClientError
         try:
-            return self.s3.head_object(Bucket=self.bucket, Key=cle)["ContentLength"]
+            return self.s3.head_object(Bucket=self.bucket, Key=self.prefixe + cle)["ContentLength"]
         except ClientError:
             return None
 
     def envoyer(self, fichier, cle):
-        self.s3.upload_file(str(fichier), self.bucket, cle)
+        self.s3.upload_file(str(fichier), self.bucket, self.prefixe + cle)
 
     def lister(self, prefixe):
         cles = []
-        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefixe):
-            cles += [o["Key"] for o in page.get("Contents", [])]
+        pages = self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=self.prefixe + prefixe)
+        for page in pages:
+            cles += [o["Key"].removeprefix(self.prefixe) for o in page.get("Contents", [])]
         return sorted(cles)
 
     def lire(self, cle):
-        return self.s3.get_object(Bucket=self.bucket, Key=cle)["Body"].read()
+        return self.s3.get_object(Bucket=self.bucket, Key=self.prefixe + cle)["Body"].read()
 
 
 def envoyer(lac):

@@ -36,7 +36,7 @@
 | # | Ressource | Où | Valeur | Doc |
 |---|---|---|---|---|
 | R1 | Projet Data Platform partagé | Console OVHcloud, Public Cloud → Data Platform | collègues invités en **Project Admin** (ADR-045) | `manage-projects-create.md`, `iam-users.md` |
-| R2 | Bucket | Lakehouse Manager → Buckets → **+ New Bucket** | nom `homepedia` | `lakehouse-manager-buckets.md` |
+| R2 | Bucket | Lakehouse Manager → Buckets → **+ New Bucket** | nom `homepedia`. ⚠️ Côté S3 ce n'est pas un bucket : c'est le dossier `homepedia/` du bucket racine `project-<id>` (constaté le 2026-11-30) | `lakehouse-manager-buckets.md`, `tutorials-bucket-s3-access.md` (« all root buckets are named project-projectID ») |
 | R3 | Compte de service + clés API | Identity Access Manager → **Service Accounts** → compte `homepedia-pipeline` → **API Access** → **Add access** | copier clé et secret **tout de suite** (le secret n'est plus affichable ensuite) | `iam-service-accounts.md`, `tutorials-generate-api-keys.md` |
 | R4 | Source Connectors « Buckets » | Connectors → Platform store → *Buckets* → **Select** | Bucket `homepedia`, Path vide, **nom technique `homepedia`** (non modifiable ensuite) | `connectors-sources-dataplatform-buckets.md` |
 | R5 | Dépôt d'actions relié à GitHub | Data Processing Engine → Actions → roue dentée du dépôt → **Connect to Git** | URL SSH `git@github.com:NicolasThao/T-DAT-901-Homepedia.git` → **FETCH** → branche `master` → copier la clé SSH publique affichée et l'ajouter côté GitHub | `tutorials-versioning-basics.md` |
@@ -61,10 +61,13 @@ Sur le poste, ajouter à `db/.env` (jamais versionné) :
 
 ```
 OVH_S3_ENDPOINT=https://<sous-domaine-du-projet>.eu.dataplatform.ovh.net/datastore
-OVH_BUCKET=homepedia
+OVH_BUCKET=project-<id>/homepedia
 OVH_ACCESS_KEY=<clé R3>
 OVH_SECRET_KEY=<secret R3>
 ```
+
+`OVH_BUCKET` = bucket S3 racine `/` dossier créé en R2 ; `<id>` est l'identifiant du projet (URL de la console :
+`.../#/project/<id>`). `db/ovh.py` ajoute le dossier devant chaque clé.
 
 Endpoint, région `forepaas` et signature `s3v4` : `tutorials-bucket-s3-access.md`.
 
@@ -108,19 +111,20 @@ aws configure set region forepaas --profile homepedia
 aws configure set s3.signature_version s3v4 --profile homepedia
 unset CLE SECRET
 dp() { aws --profile homepedia --endpoint-url "$DP_URL/datastore" "$@"; }
-dp s3 ls                                   # test des clés : liste les buckets (dont project-<id>)
+dp s3 ls                                   # test des clés : liste le bucket racine project-<id>
 
-# 3. Bucket du lac (R2, si pas créé dans la console)
-dp s3 mb s3://homepedia
+# 3. Lac = dossier « homepedia » (R2, créé dans Lakehouse Manager) du bucket racine
+export LAC="s3://project-<id>/homepedia"
+dp s3 ls "$LAC/"                           # attendu : .keep
 
 # 4. Bronze DVF : téléchargé depuis data.gouv directement vers le bucket, sans passer par le poste ni le disque
 for a in 2022 2023 2024 2025; do
-  curl -fsSL "https://files.data.gouv.fr/geo-dvf/latest/csv/$a/full.csv.gz" | dp s3 cp - "s3://homepedia/bronze/dvf/$a.csv.gz"
+  curl -fsSL "https://files.data.gouv.fr/geo-dvf/latest/csv/$a/full.csv.gz" | dp s3 cp - "$LAC/bronze/dvf/$a.csv.gz"
 done
 
 # 5. État du lac par couche, et rapport de contrôles du dernier lot (après le workflow)
-dp s3 ls --recursive s3://homepedia/ | awk '{print $3, $4}'
-dp s3 cp "s3://homepedia/$(dp s3 ls --recursive s3://homepedia/or/controles/ | awk '/part-.*\.csv$/ {print $4}')" - | column -s, -t
+dp s3 ls --recursive "$LAC/" | awk '{print $3, $4}'
+dp s3 cp "s3://project-<id>/$(dp s3 ls --recursive "$LAC/or/controles/" | awk '/part-.*\.csv$/ {print $4}')" - | column -s, -t
 ```
 
 Pilotage de Data Platform par API (`ovh/dp.sh`, testé contre un faux serveur : chemins, en-têtes et corps conformes
