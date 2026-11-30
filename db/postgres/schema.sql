@@ -88,7 +88,7 @@ ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS _batch_id text;
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque
--- ligne (lot, parcelle) de l'acte ; clé retenue : date + commune + nature + valeur.
+-- ligne (lot, parcelle) de l'acte ; clé retenue : id_mutation d'Etalab (cf. bloc multi-années).
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS mutation_dvf (

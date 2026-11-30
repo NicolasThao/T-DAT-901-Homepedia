@@ -28,6 +28,7 @@ series_cache = st.cache_data(ttl=3600, show_spinner="Chargement de la carte…")
 nom_cache = st.cache_data(ttl=3600)(donnees.nom_zone)
 non_localisees_cache = st.cache_data(ttl=3600)(donnees.ventes_non_localisees)
 provenance_cache = st.cache_data(ttl=3600)(donnees.provenance)
+periodes_cache = st.cache_data(ttl=3600)(donnees.periodes)
 LIBELLE_SOURCE = {"dvf-ovhcloud": "calculés sur OVHcloud Data Platform", "dvf-lac-local": "calculés par le pipeline en local",
                   "dvf": "calculés par Spark en local"}
 
@@ -49,7 +50,7 @@ else:
 
 # --- Filtres
 st.title("Prix de l'immobilier en France")
-annees = sorted(donnees.periodes())
+annees = sorted(periodes_cache())
 col_ind, col_type, col_annees = st.columns([2, 3, 3])
 indicateur = col_ind.radio("Indicateur", (PRIX, EVOLUTION), horizontal=True, key="indicateur")
 type_local = col_type.radio("Type de bien", donnees.TYPES_BIEN, horizontal=True)

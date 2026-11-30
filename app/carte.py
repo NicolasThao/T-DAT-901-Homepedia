@@ -9,6 +9,7 @@ SEUIL_VENTES = 30  # en dessous : zone grisée, jamais colorée ni interpolée (
 # Rampe séquentielle bleue, clair -> foncé (skill dataviz, palette de référence)
 RAMPE = ["#b7d3f6", "#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281"]
 GRIS_INSUFFISANT = "#e1e0d9"
+CONTOUR_INSUFFISANT = "#8a8984"  # mode évolution : zone sans remplissage, contour pointillé
 BORDURE = "#fcfcfb"
 FRANCE_METROPOLE = [[41.3, -5.2], [51.1, 9.6]]
 
@@ -99,7 +100,6 @@ def construire_carte(zones, cadrage=None):
 # est plus foncé que celui de la référence (#f0efec) : sur le fond de carte gris, il disparaissait.
 DIVERGENTE = ["#104281", "#2a78d6", "#86b6ef", "#d2d0c8", "#ef9a95", "#e34948", "#a3201f"]
 BORNES_EVOLUTION = [-10, -5, -2, 2, 5, 10]  # en %, classes fixes et symétriques autour de 0
-CONTOUR_INSUFFISANT = "#8a8984"
 
 
 def variation(zone):

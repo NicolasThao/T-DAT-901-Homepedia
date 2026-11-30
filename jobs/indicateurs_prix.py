@@ -56,6 +56,8 @@ def driver_postgres():
 
 
 def lire_env():
+    # Même lecture que db/config.py, qu'on ne peut pas importer ici : il importe psycopg et pymongo,
+    # absents du venv Spark (bootstrap/.venv)
     lignes = (RACINE / "db" / ".env").read_text(encoding="utf-8").splitlines()
     return dict(l.split("=", 1) for l in lignes if l.strip() and not l.startswith("#"))
 
@@ -73,6 +75,8 @@ def mutations(spark, jdbc):
     # Lecture découpée en 8 partitions sur l'id : Spark lit et traite en parallèle
     bornes = (spark.read.format("jdbc").options(**jdbc)
               .option("query", "SELECT min(id) AS lo, max(id) AS hi FROM mutation_dvf").load().first())
+    if bornes.lo is None:
+        raise SystemExit("mutation_dvf est vide : lancer d'abord python db/load_dvf.py")
     return (spark.read.format("jdbc").options(**jdbc)
             .option("dbtable", f"({REQUETE_MUTATIONS}) AS m")
             .option("partitionColumn", "id").option("lowerBound", bornes.lo)
