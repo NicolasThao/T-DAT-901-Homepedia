@@ -146,7 +146,14 @@ FAITS_DECLARES = {
     "etapes_pipeline": 3,            # pipelines/prix : bronze->argent, argent->or, contrôles
     "indicateurs_marche": 7,         # médiane, Q1, Q3, D1, D9, prix d'un bien, surface (pipelines/prix/argent_vers_or.py)
     "ecarts_parite": 0,              # pipelines/prix/parite_argent.py, 2026-11-18 : 0 écart sur toutes les ventes
+    # Budget OVHcloud Data Platform (grille officielle ovhcloud.com/fr/public-cloud/prices relevée le 2026-11-18,
+    # cf. docs/deploiement_ovh.md)
+    "voucher_euros_mois": 50,        # voucher OVHcloud obtenu via Epitech, par étudiant
+    "prix_dpu_heure": 0.08,          # € HT par DPU et par heure (Data Processing Engine), mesuré à la seconde
+    "heures_calcul_mois": 625,       # 50 / 0,08
+    "cout_execution_prix": 0.30,     # estimation : ~10 DPU × ~20 min pour la chaîne complète du domaine prix
 }
+assert FAITS_DECLARES["heures_calcul_mois"] == round(FAITS_DECLARES["voucher_euros_mois"] / FAITS_DECLARES["prix_dpu_heure"])
 
 
 def main():

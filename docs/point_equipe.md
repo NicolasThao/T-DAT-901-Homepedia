@@ -18,7 +18,7 @@ c'est le premier chantier du palier qui commence le 23/11.
 | Big data | Pipeline Spark en 3 étapes (bronze → argent → or, puis contrôles) : 274 820 indicateurs (médiane, quartiles, déciles, prix d'un bien, surface, nombre de ventes) par commune, département, région, type de bien et année | 22/22 contrôles du pipeline ; argent Spark = base actuelle, **0 écart** sur les 5,6 M ventes ; chaque indicateur recalculé en SQL, 0 écart |
 | Visualisation | App Streamlit : carte région → département → commune, modes Prix et Évolution (2 années au choix), tableau triable et exportable avec les nouveaux indicateurs, provenance des chiffres affichée | `app/test_app.py` : **34 passed** |
 | Cloud | Pipeline écrit au format « action PySpark » d'OVHcloud Data Platform, testé sous Spark 3.4 et 4.0 (mêmes résultats) ; procédure de déploiement, commandes OVHcloud Shell, script d'API `ovh/dp.sh` | `docs/deploiement_ovh.md` ; **déploiement réel : pas fait** |
-| Deck FU2 | 14 slides, chiffres extraits de la base par script, vérifiés automatiquement | `docs/followup2/verif_deck.py` PASS |
+| Deck FU2 | 13 slides, chiffres extraits de la base par script, vérifiés automatiquement | `docs/followup2/verif_deck.py` PASS |
 
 Décisions prises (registre de décisions, résumé) :
 - Spark tourne sur **OVHcloud Data Platform** (mode serverless : on ne paie que pendant les calculs).
@@ -41,7 +41,7 @@ conventions** du projet. Ce qui en vient, et où c'est dans le code :
 | Colonnes techniques `_source`, `_date_ingestion`, `_batch_id` | couches argent et or, table `indicateurs_prix` |
 | Grain Gold `(niveau_geo, code_geo, periode)` | clé de `indicateurs_prix` (+ type de bien) |
 | L'app ne lit que la couche Serving | l'app ne lit que PostgreSQL, jamais les fichiers |
-| Paliers de sources (étape 1 → 3, 12 sources visées) | feuille de route du deck (slides 3 et 14) |
+| Paliers de sources (étape 1 → 3, 12 sources visées) | feuille de route du deck (slides 3 et 13) |
 | « Pipeline bout en bout sur 1 source (DVF) avant d'étendre » | c'est exactement le pipeline prix |
 
 Écarts assumés par rapport à la doc :
@@ -87,6 +87,6 @@ pipeline dans le conteneur Spark (`docs/deploiement_ovh.md`, section 5) puis `db
 
 ## 6. Demain (Follow-up 2)
 
-Deck : `docs/followup2/Homepedia_Follow-up_2.pptx` (14 slides, notes du présentateur sur chaque slide).
+Deck : `docs/followup2/Homepedia_Follow-up_2.pptx` (13 slides, notes du présentateur sur chaque slide).
 Démo : `docs/followup2/demo.md` (déroulé, phrases, plan B avec captures). Message clé : tout tourne de bout en bout,
 les chiffres sont contrôlés automatiquement, et le pipeline prix est prêt à partir sur OVHcloud dès la semaine prochaine.

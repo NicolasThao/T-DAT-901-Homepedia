@@ -50,5 +50,9 @@
   "clics_demo": 2,
   "etapes_pipeline": 3,
   "indicateurs_marche": 7,
-  "ecarts_parite": 0
+  "ecarts_parite": 0,
+  "voucher_euros_mois": 50,
+  "prix_dpu_heure": 0.08,
+  "heures_calcul_mois": 625,
+  "cout_execution_prix": 0.3
 }

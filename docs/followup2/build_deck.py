@@ -56,8 +56,6 @@ def pct(x):
 
 
 PERIODE = f"{F['annee_debut']}-{F['annee_fin']}"
-# Palette divergente de l'app (app/carte.py DIVERGENTE), baisse -> hausse
-DIVERGENTE = [RGBColor.from_string(c) for c in ("104281", "2A78D6", "86B6EF", "D2D0C8", "EF9A95", "E34948", "A3201F")]
 
 
 # --- Primitives ------------------------------------------------------------------------------
@@ -193,7 +191,7 @@ def s02_etapes(prs):
     colonnes = [
         ("COLLECTE", f"{F['sources_en_place']} sources chargées"),
         ("BASES DE DONNÉES", "PostgreSQL + MongoDB"),
-        ("BIG DATA", "Pipeline Spark"),
+        ("TRAITEMENT", "Pipeline Spark"),
         ("VISUALISATION", f"Carte sur {F['echelles']} échelles"),
     ]
     gap = Inches(0.4)
@@ -209,7 +207,7 @@ Chacune a déjà une brique qui fonctionne de bout en bout, de la donnée brute 
 - Collecte : DVF {PERIODE} (ventes réelles, DGFiP, publiées par Etalab), référentiel géographique geo.api.gouv.fr, {F['annonces']} annonces Orpi.
 - Bases : PostgreSQL/PostGIS pour le tabulaire et le spatial, MongoDB pour le texte des annonces.
 - Big data : un pipeline Spark en {F['etapes_pipeline']} étapes (bronze → argent → or, puis contrôles) calcule {F['indicateurs_marche']} indicateurs
-  de prix, recontrôlés en SQL ; il est prêt pour OVHcloud Data Platform (slide 10).
+  de prix, recontrôlés en SQL ; il est prêt pour OVHcloud Data Platform (slides 6 et 10).
 - Visualisation : application Streamlit, carte région → département → commune.
 La suite : d'abord le déploiement de ce pipeline sur OVHcloud Data Platform, puis l'analyse de texte,
 puis les nouvelles sources, qui s'ajoutent alors comme de simples jobs.
@@ -295,12 +293,12 @@ Le schéma complet est documenté dans docs/schema_bdd.md.
 """)
 
 
-def s06_nettoyage(prs):
+def s07_nettoyage(prs):
     """Chaîne de nettoyage : 3 volumes (lignes -> ventes -> ventes retenues), puis les 4 traitements dans l'ordre."""
     s = prs.slides.add_slide(prs.slide_layouts[6])
     s._element.cSld.set("name", "dense")
     fond(s, BLEU)
-    entete(s, 6, "Nettoyage", "Du fichier brut aux prix : rien n'est supprimé", sombre=True)
+    entete(s, 7, "Nettoyage", "Du fichier brut aux prix : rien n'est supprimé", sombre=True)
 
     # 1. Les trois volumes, reliés par ce qui les sépare
     volumes = [(n(F["dvf_lignes_csv"]), f"lignes DVF {PERIODE}"),
@@ -338,7 +336,7 @@ def s06_nettoyage(prs):
               interligne=1.1)
     notes(s, f"""
 Le sujet demande une description précise de la méthode de nettoyage : la voici, de la donnée brute aux prix affichés.
-C'est, pour le domaine prix, le passage de la couche bronze à la couche argent présenté sur la slide précédente.
+C'est, pour le domaine prix, le passage de la couche bronze à la couche argent présenté en slide 5.
 Trois volumes : {n(F['dvf_lignes_csv'])} lignes dans les fichiers DVF {PERIODE} → {n(F['dvf_mutations'])} ventes distinctes
 → {n(F['ventes_retenues'])} ventes utilisées pour calculer les prix. Entre les deux derniers, rien n'est supprimé de la base :
 les ventes non retenues restent stockées, simplement exclues du calcul.
@@ -361,10 +359,10 @@ L'app affiche ces limites en clair sous la carte. Méthodologie complète : docs
 """)
 
 
-def s07_application(prs):
+def s08_application(prs):
     s = prs.slides.add_slide(prs.slide_layouts[6])
     fond(s, BLANC)
-    entete(s, 7, "Application", "Trois pages pour deux questions métier")
+    entete(s, 8, "Application", "Trois pages pour deux questions métier")
     pages = [
         ("EN PLACE", "Carte", "Prix, évolution, puis autres indicateurs", True),
         ("À VENIR", "Fiche territoire", "Une zone, tous ses chiffres", False),
@@ -403,10 +401,10 @@ def capture_recadree(nom="1_france", boite=(230, 60, 1420, 1170)):
     return dst
 
 
-def s08_demo(prs):
+def s09_demo(prs):
     s = prs.slides.add_slide(prs.slide_layouts[6])
     fond(s, BLANC)
-    entete(s, 8, "Démo", f"De la France à l'arrondissement en {F['clics_demo']} clics")
+    entete(s, 9, "Démo", f"De la France à l'arrondissement en {F['clics_demo']} clics")
     pic = image(s, capture_recadree(), MARGE, Inches(2.0), Inches(6.2), Inches(4.65))
     texte(s, MARGE, pic.top + pic.height + Inches(0.08), pic.width, Inches(0.25), "Fond de carte © Esri",
           taille=10, couleur=GRIS).name = "chrome attribution"
@@ -431,7 +429,7 @@ def s08_demo(prs):
    indicateurs du pipeline : quartiles, écart D9/D1 (dispersion), prix médian d'un bien, surface médiane.
    Sous la carte : d'où viennent les chiffres (pipeline, lot, date de calcul).
 5. Zones grisées : moins de {F['seuil_ventes']} ventes — on préfère ne rien afficher qu'un prix non significatif.
-6. Bouton « Évolution » : on enchaîne sur la slide suivante.
+6. Bouton « Évolution » ({F['annee_debut']} → {F['annee_fin']}) : Paris {pct(F['variation_paris_pct'])}, {F['arrondissements_en_baisse']} arrondissements sur {F['arrondissements_compares']} en baisse ; Île-de-France {pct(F['variation_idf_pct'])} ; en France, {F['departements_en_baisse']} départements sur {F['departements_compares']} en baisse. Bleu = baisse, rouge = hausse ; une zone n'est colorée qu'avec au moins {F['seuil_ventes']} ventes chacune des deux années. Plan B : captures/5_evolution_paris_app.png.
 Si la démo ne répond pas : captures du parcours dans docs/followup2/captures/.
 À dire à l'oral pendant la démo (pas de slide dédiée) :
 - Les prix affichés sont calculés par Spark : {n(F['ventes_retenues'])} ventes de marché d'un seul logement → {n(F['indicateurs_lignes'])} indicateurs
@@ -442,51 +440,16 @@ Si la démo ne répond pas : captures du parcours dans docs/followup2/captures/.
 """)
 
 
-def s09_evolution(prs):
-    s = prs.slides.add_slide(prs.slide_layouts[6])
-    fond(s, BLANC)
-    entete(s, 9, "Évolution", f"Paris : {pct(F['variation_paris_pct'])} entre {F['annee_debut']} et {F['annee_fin']}")
-    pic = image(s, capture_recadree("5_evolution_paris"), MARGE, Inches(2.0), Inches(6.2), Inches(4.65))
-    texte(s, MARGE, pic.top + pic.height + Inches(0.08), pic.width, Inches(0.25), "Fond de carte © Esri",
-          taille=10, couleur=GRIS).name = "chrome attribution"
-    x = MARGE + Inches(6.9)
-    texte(s, x, Inches(2.2), Inches(4.8), Inches(0.4), "VARIATION DU PRIX MÉDIAN", taille=14, couleur=GRIS)
-    for i, c in enumerate(DIVERGENTE):
-        rect(s, x + i * Inches(0.5), Inches(2.65), Inches(0.5), Inches(0.3), remplissage=c)
-    texte(s, x, Inches(3.05), Inches(4.0), Inches(0.4), [[("baisse", {}), ("  →  ", {"couleur": GRIS}), ("hausse", {})]],
-          taille=16, police=LEGER, couleur=ENCRE)
-    texte(s, x, Inches(3.9), Inches(1.4), Inches(1.2), str(F["arrondissements_en_baisse"]), taille=72, police=TITRE,
-          couleur=BLEU)
-    texte(s, x + Inches(1.4), Inches(4.2), Inches(3.4), Inches(0.8),
-          [f"arrondissements sur {F['arrondissements_compares']}", "en baisse"], taille=20, police=LEGER, couleur=ENCRE)
-    soulignement(s, x, Inches(5.55))
-    texte(s, x, Inches(5.75), Inches(4.8), Inches(0.5),
-          [[("Île-de-France  ", {"couleur": GRIS}), (pct(F["variation_idf_pct"]), {"couleur": ENCRE, "police": TITRE, "taille": 24})]],
-          taille=16, police=LEGER)
-    notes(s, f"""
-Le sujet demande l'évolution des prix : on a chargé {F['annees_dvf']} années complètes de DVF ({PERIODE}),
-avec les mêmes règles de nettoyage pour chaque année, contrôlées année par année.
-Dans l'app, le bouton « Évolution » compare deux années au choix, aux {F['echelles']} échelles.
-- Paris : prix médian au m² {pct(F['variation_paris_pct'])} entre {F['annee_debut']} et {F['annee_fin']} ;
-  {F['arrondissements_en_baisse']} arrondissements sur {F['arrondissements_compares']} sont en baisse.
-- Île-de-France : {pct(F['variation_idf_pct'])}. En France, {F['departements_en_baisse']} départements sur {F['departements_compares']}
-  et {F['regions_en_baisse']} régions sur {F['regions_comparees']} sont en baisse sur la période.
-Palette divergente : bleu = baisse, rouge = hausse, gris = stable (entre −2 et +2 %).
-Une zone n'est colorée que si elle a au moins {F['seuil_ventes']} ventes chacune des deux années :
-une variation calculée sur quelques ventes ne veut rien dire.
-On compare des médianes, jamais des moyennes.
-Plan B : captures/4_evolution_france_app.png et 5_evolution_paris_app.png.
-""")
-
-
 def s10_cloud(prs):
+    VOUCHER_EUROS_MOIS, PRIX_DPU_HEURE = F["voucher_euros_mois"], F["prix_dpu_heure"]
+    HEURES_DPU, COUT_EXECUTION_PRIX = F["heures_calcul_mois"], F["cout_execution_prix"]
     s = prs.slides.add_slide(prs.slide_layouts[6])
     fond(s, BLANC)
-    entete(s, 10, "Plateforme cloud", "Pipeline prix prêt pour OVHcloud")
+    entete(s, 10, "Plateforme cloud", "OVHcloud, fourni par Epitech")
     colonnes = [
-        ("FAIT", f"{F['etapes_pipeline']} étapes Spark", "bronze → argent → or", ENCRE),
-        ("VÉRIFIÉ", f"{F['controles_pipeline']} contrôles PASS", "en local, même code", BLEU),
-        ("PROCHAINE ÉTAPE", "Déploiement", "workflow planifié", ENCRE),
+        ("PLATEFORME", "OVHcloud", "Spark managé", ENCRE),
+        ("BUDGET", f"{VOUCHER_EUROS_MOIS} € / mois", "par étudiant", BLEU),
+        ("CAPACITÉ", f"{HEURES_DPU} h / mois", "de calcul Spark (1 DPU)", ENCRE),
     ]
     gap = Inches(0.9)
     w = (LARGEUR - 2 * gap) / 3
@@ -496,36 +459,31 @@ def s10_cloud(prs):
         texte(s, x, Inches(3.0), w, Inches(0.4), etiquette, taille=16, couleur=ORANGE)
         texte(s, x, Inches(3.45), w, Inches(1.0), gros, taille=36, police=TITRE, couleur=couleur)
         texte(s, x, Inches(4.35), w, Inches(0.5), petit, taille=20, police=LEGER, couleur=GRIS)
-        if i < 2:
-            texte(s, x + w, Inches(3.4), gap, Inches(0.9), "→", taille=40, police=LEGER, couleur=ORANGE,
-                  align=PP_ALIGN.CENTER)
     trait(s, MARGE, Inches(5.4), L - MARGE, Inches(5.4))
     texte(s, MARGE, Inches(5.6), LARGEUR, Inches(0.5),
-          [[("Ensuite : ", {"police": TITRE, "couleur": BLEU}), ("une source = une étape", {})]],
+          [[("Usages : ", {"police": TITRE, "couleur": BLEU}),
+            ("pipelines planifiés, lac de données, analyse de texte", {})]],
           taille=22, police=LEGER, couleur=ENCRE)
-    notes(s, """
-Le sujet impose de répartir le calcul sur un cluster de machines (Hadoop / Spark) : on le fait sur OVHcloud Data Platform.
-Où on en est : le pipeline du domaine prix est écrit et vérifié ; il reste à le déployer sur la plateforme (palier 1).
-- {F['etapes_pipeline']} étapes Spark, un fichier chacune : bronze → argent (les {n(F['dvf_lignes_csv'])} lignes DVF deviennent {n(F['dvf_mutations'])} ventes),
-  argent → or ({n(F['indicateurs_lignes'])} indicateurs), puis {F['controles_pipeline']} contrôles PASS/FAIL ; un contrôle en échec arrête tout.
-- Même code en local et sur la plateforme (forme d'une « action PySpark » : 1 driver + N exécuteurs réglables en DPU,
-  1 DPU = 1 vCPU + 4 Go). Testé sur deux versions de Spark (3.4, celle des exemples de la doc, et 4.0) : mêmes résultats.
-- Vérifié contre l'existant : la couche argent Spark est identique, vente par vente, à la base actuelle ({F['ecarts_parite']} écart),
-  et chaque indicateur est recalculé en SQL ({F['ecarts_spark_sql']} écart).
-- Données : un bucket avec un dossier par couche ; l'or est rapatrié dans la base de l'app seulement si tous les
-  contrôles sont PASS. L'app ne dépend donc pas du cloud pour fonctionner.
-- Coût : facturé au DPU-heure (quelques centimes), en mode serverless seulement pendant l'exécution, soit quelques dizaines de centimes
-  par exécution complète (estimation) ; un notebook allumé ou le mode always-up consomment en continu, on les évite.
-Prochaine étape : créer les ressources sur la plateforme, lancer le workflow, le planifier. Ensuite, intégrer une
-nouvelle source ou un nouveau calcul revient à ajouter une étape, déployée et contrôlée de la même façon.
-Ce qu'on appelle un pipeline : une chaîne de traitements automatisée, de la source jusqu'à la table lue par l'app
-(ingestion → nettoyage → calcul Spark → contrôles PASS/FAIL), déclenchée sans intervention (planning ou nouvelle
-livraison), rejouable, et qui s'arrête en alerte si un contrôle échoue. Aujourd'hui nos chaînes existent et sont
-contrôlées, mais se lancent encore à la main : les automatiser sur la plateforme est l'objet de ce palier.
-Organisation de l'équipe : un seul projet Data Platform, partagé à 4 (chacun invité comme membre de l'équipe),
-qui porte les données, les pipelines et l'app ; il est facturé au compte qui l'héberge. Chacun peut garder son propre
-projet comme bac à sable (tester un notebook, un job, un modèle) ; le code passe par un dépôt Git commun.
-L'organisation en domaines et couches a été présentée en slide 5 ; les slides suivantes donnent une fiche par domaine.
+    par_jour = COUT_EXECUTION_PRIX * 30
+    prix_dpu, cout_execution = (f"{x:.2f}".replace(".", ",") for x in (PRIX_DPU_HEURE, COUT_EXECUTION_PRIX))
+    notes(s, f"""
+Le sujet impose de répartir le calcul sur un cluster de machines (Hadoop / Spark). On utilise OVHcloud Data Platform,
+obtenue via Epitech : Spark est fourni et géré par la plateforme, on n'a aucun cluster à installer ni à maintenir.
+Budget : chacun des 4 membres a un voucher OVHcloud de {VOUCHER_EUROS_MOIS} € par mois.
+- Un seul projet Data Platform est partagé par l'équipe (chacun y est invité) : il porte les données, les pipelines
+  et l'app, et consomme le voucher du compte qui l'héberge, soit {VOUCHER_EUROS_MOIS} € par mois pour le projet commun.
+- Les 3 autres vouchers servent de bacs à sable personnels (tester un notebook, un job, un modèle de sentiment).
+Ce que représentent {VOUCHER_EUROS_MOIS} € : le calcul Spark est facturé {prix_dpu} € HT par DPU et par heure
+(1 DPU = 1 processeur + 4 Go de mémoire), à la seconde près, uniquement pendant l'exécution. Soit {HEURES_DPU} heures de calcul par mois.
+- Le pipeline du domaine prix ({F['etapes_pipeline']} étapes Spark, {n(F['dvf_lignes_csv'])} lignes DVF) coûte environ
+  {cout_execution} € par exécution complète (estimation) : le relancer chaque jour reviendrait à environ {par_jour:.0f} € par mois.
+- Le stockage du lac (environ 1 Go) coûte quelques centimes par mois ; pas de frais de transfert.
+On y fera : les pipelines des 3 domaines, déployés et planifiés (prix d'abord, puis texte et socio-éco) ; le lac de
+données en couches bronze / argent / or ; l'analyse de texte (modèle de sentiment, en notebook pour l'explorer).
+Ce qu'on surveille : un notebook allumé ou un job en mode « always-up » consomment le voucher même inactifs, on les arrête
+après usage. La doc indique aussi qu'un projet inactif garde quelques DPU par défaut : on vérifiera la facturation réelle
+dès la création du projet, et on fixera un quota de DPU bas.
+Où on en est : le pipeline prix est écrit et vérifié en local ({F['controles_pipeline']} contrôles PASS) ; son déploiement ouvre le palier 1.
 """)
 
 
@@ -572,7 +530,7 @@ def s05_architecture(prs):
     notes(s, f"""
 On organise les données en domaines, et chaque domaine traverse les mêmes trois couches (architecture dite « médaillon »).
 - Un domaine regroupe les données qui répondent à un même besoin : le marché immobilier (prix), le texte (annonces, avis),
-  le contexte socio-économique et les risques. Chacun a sa fiche dans les slides suivantes.
+  le contexte socio-économique et les risques. Chacun a sa fiche (slides 6, 11 et 12).
 - Bronze : la donnée brute, conservée telle que reçue, avec sa source et sa date d'ingestion. On peut tout recalculer à partir d'elle.
 - Argent : la donnée nettoyée et standardisée. Clé commune = code INSEE de la commune ; lignes douteuses marquées,
   jamais supprimées ; une ligne par vente pour DVF.
@@ -640,9 +598,9 @@ def fiche_pipeline(prs, numero, rubrique_libelle, titre, lignes, indicateurs, da
     notes(s, contenu_notes)
 
 
-def s11_domaine_prix(prs):
+def s06_domaine_prix(prs):
     fiche_pipeline(
-        prs, 11, "Domaine prix  ·  23/11 – 13/12", "Domaine 1 : le marché immobilier local",
+        prs, 6, "Domaine prix  ·  23/11 – 13/12", "Domaine 1 : le marché immobilier local",
         [("OBJECTIF", "Niveau, dynamisme, dispersion et coût d'implantation de chaque marché"),
          ("ENTRÉE", f"DVF Etalab {PERIODE} (logements, locaux, terrains), référentiel géo"),
          ("TRAITEMENT", "Regroupement par vente, filtres, agrégats Spark par zone, type et année")],
@@ -653,6 +611,11 @@ def s11_domaine_prix(prs):
         f"""
 Premier domaine porté sur la plateforme. Son pipeline (bronze → argent → or → contrôles) est écrit et vérifié en local ;
 il se lance encore à la main et sera déployé et planifié sur OVHcloud au palier 1.
+- {F['etapes_pipeline']} étapes Spark, un fichier chacune : bronze → argent (les {n(F['dvf_lignes_csv'])} lignes DVF deviennent {n(F['dvf_mutations'])} ventes),
+  argent → or ({n(F['indicateurs_lignes'])} indicateurs), puis {F['controles_pipeline']} contrôles PASS/FAIL ; un contrôle en échec arrête tout.
+- Même code en local et sur la plateforme, testé sur Spark 3.4 et 4.0 : mêmes résultats. La couche argent Spark est identique,
+  vente par vente, à la base actuelle ({F['ecarts_parite']} écart), et chaque indicateur est recalculé en SQL ({F['ecarts_spark_sql']} écart).
+- L'or n'est rapatrié dans la base de l'app que si tous les contrôles sont PASS : l'app ne dépend pas du cloud pour fonctionner.
 Il produit déjà {F['indicateurs_marche']} indicateurs (carrés pleins) : médiane, quartiles, déciles 1 et 9, prix médian d'un bien,
 surface médiane, avec le nombre de ventes ; ils apparaissent dans le tableau de l'app. Les autres (carrés vides) suivent,
 tous tirés des données DVF déjà en base : aucune nouvelle source à intégrer.
@@ -677,9 +640,9 @@ Dans l'app : chaque indicateur devient un choix de la carte, avec le même table
 """)
 
 
-def s12_domaine_texte(prs):
+def s11_domaine_texte(prs):
     fiche_pipeline(
-        prs, 12, "Domaine texte  ·  14/12 – 10/01", "Domaine 2 : analyse de texte",
+        prs, 11, "Domaine texte  ·  14/12 – 10/01", "Domaine 2 : analyse de texte",
         [("OBJECTIF", "Qualifier l'état des logements et la perception des quartiers"),
          ("ENTRÉE", f"{F['annonces']} annonces Orpi (MongoDB) · une source d'avis d'habitants"),
          ("TRAITEMENT", "Caractéristiques des annonces, sentiment des avis, agrégés par commune")],
@@ -704,9 +667,9 @@ Indicateurs :
 """)
 
 
-def s13_domaine_socio(prs):
+def s12_domaine_socio(prs):
     fiche_pipeline(
-        prs, 13, "Domaine socio-éco  ·  11/01 – 31/01", "Domaine 3 : socio-éco et risques",
+        prs, 12, "Domaine socio-éco  ·  11/01 – 31/01", "Domaine 3 : socio-éco et risques",
         [("OBJECTIF", "Répondre aux deux questions métier : franchises et inégalités"),
          ("ENTRÉE", f"Revenus, population, DPE, argiles, +{F['sources_restantes']} sources open data · prix du domaine 1"),
          ("TRAITEMENT", "Une ingestion par source, jointure INSEE, écarts, score pondéré")],
@@ -714,7 +677,7 @@ def s13_domaine_socio(prs):
          ("Exposition aux argiles", False), ("Population, chômage", False), ("Score franchises pondéré", False)],
         "Couches de la carte, comparateur de zones, classement du scoring",
         f"""
-Le domaine qui sert directement les deux questions métier (slide 7).
+Le domaine qui sert directement les deux questions métier (slide 8).
 Ce n'est pas un pipeline unique : chaque source a sa propre ingestion (bronze → argent), avec son format et son
 rythme de mise à jour, puis un calcul commun produit les indicateurs (argent → or). Ajouter une source = ajouter une ingestion.
 - Objectif : « Où ouvrir les 10 prochaines franchises ? » et « Comment réduire les inégalités dans mon département ? ».
@@ -736,10 +699,10 @@ Indicateurs :
 """)
 
 
-def s14_feuille_de_route(prs):
+def s13_feuille_de_route(prs):
     s = prs.slides.add_slide(prs.slide_layouts[6])
     fond(s, BLANC)
-    entete(s, 14, "Feuille de route", "Quatre paliers jusqu'au rendu du 7 février")
+    entete(s, 13, "Feuille de route", "Quatre paliers jusqu'au rendu du 7 février")
     paliers = [
         ("23/11 – 13/12", "Spark sur OVHcloud", "Pipelines déployés automatiquement"),
         ("14/12 – 10/01", "Analyse de texte", "Annonces et avis"),
@@ -763,13 +726,13 @@ reconstruire : même clé (code INSEE), mêmes bases, même mécanisme de contr�
 1. 23/11 – 13/12 : priorité à la plateforme. Spark sur OVHcloud Data Platform (slide 10) et déploiement
    automatisé des pipelines de données : ingestion, nettoyage, calcul, contrôles. C'est l'investissement qui rend
    les paliers suivants rapides — une nouvelle donnée ou un nouveau calcul devient un job de plus.
-   Organisation en domaines et couches bronze / argent / or (slide 5) ; le domaine prix (slide 11), dont le pipeline
-   est prêt (slide 10), est le premier déployé : création des ressources, workflow planifié, puis les autres domaines.
-2. 14/12 – 10/01 : analyse de texte (domaine texte, slide 12). Caractéristiques extraites des annonces (« travaux », « rénovation »…) et
+   Organisation en domaines et couches bronze / argent / or (slide 5) ; le domaine prix (slide 6), dont le pipeline
+   est prêt, est le premier déployé : création des ressources, workflow planifié, puis les autres domaines.
+2. 14/12 – 10/01 : analyse de texte (domaine texte, slide 11). Caractéristiques extraites des annonces (« travaux », « rénovation »…) et
    sentiment calculé sur une source d'avis, agrégés par commune ; méthode et modèle documentés comme l'exige le sujet.
 3. 11/01 – 31/01 : {F['sources_palier1']} sources socio-économiques et risques (revenus INSEE Filosofi, population, DPE ADEME,
    retrait-gonflement des argiles) et {F['sources_restantes']} autres pour atteindre {F['sources_visees']}, intégrées par les pipelines du
-   palier 1 (domaine socio-éco, slide 13) ; pages Fiche territoire et Comparateur (slide 7).
+   palier 1 (domaine socio-éco, slide 12) ; pages Fiche territoire et Comparateur (slide 8).
 4. 01/02 – 07/02 : gel des fonctionnalités, documentation (schéma, méthodologie de nettoyage, IA), répétition.
 Merci — questions ?
 """)
@@ -778,9 +741,8 @@ Merci — questions ?
 def main():
     prs = Presentation()
     prs.slide_width, prs.slide_height = L, H
-    for f in (s01_titre, s02_etapes, s03_sources, s04_bases, s05_architecture, s06_nettoyage, s07_application,
-              s08_demo, s09_evolution, s10_cloud, s11_domaine_prix, s12_domaine_texte, s13_domaine_socio,
-              s14_feuille_de_route):
+    for f in (s01_titre, s02_etapes, s03_sources, s04_bases, s05_architecture, s06_domaine_prix, s07_nettoyage,
+              s08_application, s09_demo, s10_cloud, s11_domaine_texte, s12_domaine_socio, s13_feuille_de_route):
         f(prs)
     prs.save(SORTIE)
     print(f"-> {SORTIE.name} ({len(prs.slides)} slides)")
