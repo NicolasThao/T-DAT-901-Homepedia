@@ -12,7 +12,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      # 5433 côté hôte : 5432 est déjà occupé par un autre projet local
+      # Port hôte non standard (POSTGRES_PORT dans db/.env, 15433) : pas de conflit avec un autre Postgres local
       - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data

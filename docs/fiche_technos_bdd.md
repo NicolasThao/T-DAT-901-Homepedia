@@ -191,7 +191,7 @@ Extrait de `db/docker-compose.yml` :
     image: postgis/postgis:17-3.5
 ```
 ```yaml
-      # 5433 côté hôte : 5432 est déjà occupé par un autre projet local
+      # Port hôte non standard (POSTGRES_PORT dans db/.env, 15433) : pas de conflit avec un autre Postgres local
       - "127.0.0.1:${POSTGRES_PORT}:5432"
 ```
 ```yaml
@@ -201,7 +201,7 @@ Extrait de `db/docker-compose.yml` :
 | Notion | Rôle |
 |---|---|
 | **Image** (`postgis/postgis:17-3.5`) | Modèle de la boîte : PostgreSQL 17 avec PostGIS 3.5 déjà installés |
-| **Port** (`5433:5432`) | Porte d'entrée. Côté ordinateur 5433, côté boîte 5432. Le mot `127.0.0.1` limite l'accès à ta machine |
+| **Port** (`15433:5432`) | Porte d'entrée. Côté ordinateur 15433 (un numéro peu courant, pour ne gêner aucun autre Postgres), côté boîte 5432. Le mot `127.0.0.1` limite l'accès à ta machine |
 | **Volume** (`pg_data`) | Dossier qui survit à l'arrêt de la boîte. Sans lui, les données disparaîtraient |
 | **`${POSTGRES_PORT}`** | Valeur lue dans `db/.env`, qui n'est pas versionné : les mots de passe restent hors de git |
 

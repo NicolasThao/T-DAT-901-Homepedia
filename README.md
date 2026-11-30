@@ -138,10 +138,10 @@ docker compose -f db/docker-compose.yml --env-file db/.env up -d --wait
 
 bootstrap\.venv\Scripts\python jobs\indicateurs_prix.py   # job Spark : indicateurs de prix, 4 années (~2 min)
 
-.venv\Scripts\python db\check.py              # contrôles PASS/FAIL, attendu : 74/74 (plusieurs minutes : relit les fichiers DVF)
+.venv\Scripts\python db\check.py              # contrôles PASS/FAIL, attendu : 75/75 (plusieurs minutes : relit les fichiers DVF)
 ```
 
-PostgreSQL écoute sur le port **5433** de la machine (`POSTGRES_PORT` dans `db/.env`). Si un autre conteneur l'occupe déjà (`docker ps`), l'arrêter ou changer `POSTGRES_PORT`. Tous les chargements sont rejouables : les relancer ne crée pas de doublons.
+PostgreSQL écoute sur le port **15433** de la machine et MongoDB sur **27117** (`POSTGRES_PORT`, `MONGO_PORT` dans `db/.env`) : des ports non standards, pour tourner à côté d'un autre Postgres ou Mongo local. Si l'un d'eux est déjà pris (`docker ps`), changer la valeur dans `db/.env`. Tous les chargements sont rejouables : les relancer ne crée pas de doublons.
 
 Le job Spark télécharge une fois le driver JDBC PostgreSQL dans `jobs/lib/` (SHA-1 vérifié). Il ne passe pas par `spark.jars.packages`, qui exige `winutils.exe` sous Windows.
 
