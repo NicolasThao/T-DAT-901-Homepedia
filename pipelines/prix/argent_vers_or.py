@@ -66,9 +66,17 @@ def contexte(nom):
     cn = connect(f"dwh/{parametre('HOMEPEDIA_SOURCE', 'homepedia')}/")
     bucket = parametre("HOMEPEDIA_BUCKET", "homepedia")
 
-    # Le SDK concatène les deux premiers arguments sans « / » : le chemin complet va dans le second (cf. doc
-    # connectors PySpark, get_spark_url("", fichier, bucket=...)). Constaté au 1er run OVH, 2026-12-01.
-    return cn.get_spark_session(), lambda chemin: cn.get_spark_url("", chemin, bucket=bucket)
+    # get_spark_url (constaté au 1er run OVH, 2026-12-01) concatène ses deux premiers arguments sans « / » et peut
+    # renvoyer une liste, que DataFrameWriter.parquet refuse. On en tire une seule fois l'adresse de base du lac à
+    # partir d'un fichier connu du bronze, puis les chemins sont construits par concaténation.
+    repere = "bronze/referentiel/communes.csv"
+    adresse = cn.get_spark_url("", repere, bucket=bucket)
+    adresse = adresse[0] if isinstance(adresse, (list, tuple)) else adresse
+    if not str(adresse).endswith(repere):
+        raise RuntimeError(f"adresse inattendue renvoyée par get_spark_url : {adresse}")
+    base = str(adresse)[: -len(repere)]
+    journal(f"lac : {base}")
+    return cn.get_spark_session(), lambda chemin: base + chemin
 
 
 def journal(message):
