@@ -57,10 +57,9 @@ def contexte(nom):
     cn = connect(f"dwh/{parametre('HOMEPEDIA_SOURCE', 'homepedia')}/")
     bucket = parametre("HOMEPEDIA_BUCKET", "homepedia")
 
-    def url(chemin):
-        dossier, _, fichier = chemin.rpartition("/")
-        return cn.get_spark_url(dossier, fichier, bucket=bucket)
-    return cn.get_spark_session(), url
+    # Le SDK concatène les deux premiers arguments sans « / » : le chemin complet va dans le second (cf. doc
+    # connectors PySpark, get_spark_url("", fichier, bucket=...)). Constaté au 1er run OVH, 2026-12-01.
+    return cn.get_spark_session(), lambda chemin: cn.get_spark_url("", chemin, bucket=bucket)
 
 
 def annees():
