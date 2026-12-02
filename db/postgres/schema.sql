@@ -85,6 +85,30 @@ ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS valeur_mediane double prec
 ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS surface_mediane double precision;
 ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS _batch_id text;
 
+-- Notes des habitants (domaine avis, 2026-12-02) : notes agrégées affichées par villes-en-france.fr, par commune,
+-- puis par département et région (moyennes pondérées par le nombre d'avis, calculées au chargement).
+-- Chargée par db/load_avis.py depuis argent/notes_communes (pipelines/avis/bronze_vers_argent.py).
+-- nb_communes : communes notées dans la zone (couverture : la collecte peut n'être qu'un échantillon).
+CREATE TABLE IF NOT EXISTS notes_habitants (
+    niveau_geo        text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
+    code_geo          varchar(5) NOT NULL,
+    source            text NOT NULL,
+    note_globale      double precision,                -- sur 5
+    nb_avis           integer NOT NULL,
+    nb_communes       integer NOT NULL,
+    note_qualite_vie  double precision,
+    note_cout_vie     double precision,
+    note_loisirs      double precision,
+    note_economie     double precision,
+    note_enfants      double precision,
+    note_transports   double precision,
+    date_collecte     timestamptz,                     -- la plus récente de la zone
+    _source           text NOT NULL,
+    _batch_id         text NOT NULL,
+    _date_ingestion   timestamptz NOT NULL,
+    PRIMARY KEY (niveau_geo, code_geo, source)
+);
+
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque

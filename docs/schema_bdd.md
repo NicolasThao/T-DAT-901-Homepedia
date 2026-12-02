@@ -271,9 +271,12 @@ Premier lot (02/12/2026, Routard complet + échantillon de 520 fiches villes-en-
 | `_source`, `_batch_id`, `_date_ingestion` | | colonnes techniques, comme le domaine prix |
 
 Les **notes agrégées par commune** (note globale, notes par critère, nombre d'avis de villes-en-france) ne sont pas
-des avis : l'étape argent les écrit dans `argent/notes_communes/` ; elles iront dans une table PostgreSQL au grain
-`(niveau_geo, code_geo, source)`, à côté de `indicateurs_prix` (chargement pas encore écrit). Deux fiches
-(Saint-Martin 97127, 97155) ont un code absent du référentiel geo.api : conservées, sans région.
+des avis : l'étape argent les écrit dans `argent/notes_communes/`, `db/load_avis.py` les charge dans la table
+PostgreSQL **`notes_habitants`** (grain `(niveau_geo, code_geo, source)`, comme `indicateurs_prix`) : une ligne par
+commune, puis département et région en moyennes pondérées par le nombre d'avis ; `nb_communes` donne la couverture
+de la zone (la collecte peut n'être qu'un échantillon). Premier lot : 520 communes (36 sans avis, note NULL),
+87 départements, 13 régions. Deux fiches (Saint-Martin 97127, 97155) ont un code absent du référentiel geo.api :
+gardées au niveau commune, absentes des agrégats.
 
 Index : `code_insee`, `(code_region, source)`, `date_publication`, texte sur `texte` + `points_positifs` +
 `points_negatifs` (langue française).
