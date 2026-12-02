@@ -4,6 +4,8 @@ décrit dans docs/schema_bdd.md (section 7) ; lignes douteuses marquées, jamais
 
 Entrée  : bronze/avis/villes_en_france/fiches.jsonl (scraping/villes_en_france/collecte.py)
           bronze/avis/routard/fils.jsonl            (scraping/routard/collecte.py)
+          bronze/avis/villesavivre/communes.jsonl   (scraping/villesavivre/collecte.py)
+          bronze/avis/reddit/posts.jsonl, commentaires.jsonl (scraping/reddit/collecte.py)
           bronze/referentiel/communes.csv           (db/ovh.py envoyer [--sans-dvf])
           Une source absente du lac est sautée (journalisé) : les autres sont traitées.
 Sortie  : argent/avis/            Parquet partitionné par source : les avis au format commun
@@ -16,7 +18,9 @@ Règles :
 - territoire : commune -> département et région par le référentiel ; message Routard sans commune dans le titre :
   région de la sous-catégorie ; sinon niveau_geo NULL (non rattaché, conservé) ;
 - texte_vide : ni texte, ni points positifs / négatifs (ex. message qui ne faisait que citer) ;
-- doublon : même texte normalisé (minuscules, espaces) d'au moins 50 caractères déjà publié avant (toutes sources).
+- doublon : même texte normalisé (minuscules, espaces) d'au moins 50 caractères déjà publié avant (toutes sources) ;
+- Reddit : posts retenus s'ils parlent de cadre de vie (MOTS_CADRE_DE_VIE, même liste que le collecteur), tous les
+  commentaires collectés (le collecteur ne lit que ceux de ces posts) ; « [deleted] » / « [removed] » -> texte vide.
 
 Un seul fichier, sans import local : c'est la forme d'une action « Custom PySpark » d'OVHcloud Data Platform.
 Local  : spark-submit pipelines/avis/bronze_vers_argent.py   (lac dans data/lac, cf. docs/deploiement_ovh.md)
@@ -37,6 +41,19 @@ CRITERES = {  # libellé villes-en-france -> colonne
     "Qualité de vie": "qualite_vie", "Coût de la vie": "cout_vie", "Loisirs": "loisirs",
     "Économie": "economie", "Enfants": "enfants", "Transports": "transports",
 }
+CRITERES_VILLESAVIVRE = {  # champ score_* de villesavivre (1 à 5) -> clé de notes_criteres
+    "score_culture": "culture", "score_education": "education", "score_environment": "environnement",
+    "score_health": "sante", "score_security": "securite", "score_services": "services", "score_sport": "sport",
+    "score_transportation": "transports",
+}
+# Copie de scraping/reddit/collecte.py (une action OVH ne peut pas importer un autre fichier)
+MOTS_CADRE_DE_VIE = (
+    r"(?i)\b(quartiers?|habiter|habite|vivre|d[ée]m[ée]nag\w*|emm[ée]nag\w*|s'installer|installer|logements?|loyers?|"
+    r"appart\w*|colocation|voisin\w*|s[ée]curit[ée]|ins[ée]curit[ée]|agression\w*|cambriol\w*|deal\w*|"
+    r"bruit\w*|nuisances?|propret[ée]|sale|ambiance|tram\w*|bus|m[ée]tro|transports?|[ée]coles?|"
+    r"coll[eè]ges?|lyc[ée]es?|cadre de vie|qualit[ée] de vie|o[uù] vivre|o[uù] habiter)\b"
+)
+NOTES_CRITERES = T.MapType(T.StringType(), T.DoubleType())
 
 
 # --- Accès au lac (bloc identique dans chaque étape : une action OVH ne peut pas importer un autre fichier) ---
@@ -114,8 +131,35 @@ FIL_ROUTARD = T.StructType([
     T.StructField("_source", T.StringType()), T.StructField("_batch_id", T.StringType()),
 ])
 CONTEXTE = T.StructType([
-    T.StructField("fil_id", T.LongType()), T.StructField("titre", T.StringType()),
+    T.StructField("fil_id", T.StringType()), T.StructField("titre", T.StringType()),
     T.StructField("numero", T.LongType()), T.StructField("reponse_a", T.LongType()),
+])
+
+
+AVIS_VILLESAVIVRE = T.StructType(
+    [T.StructField("id", T.LongType()), T.StructField("created_at", T.StringType()),
+     T.StructField("pseudo", T.StringType()), T.StructField("texte", T.StringType()),
+     T.StructField("score_global", T.DoubleType())]
+    + [T.StructField(c, T.DoubleType()) for c in CRITERES_VILLESAVIVRE])
+COMMUNE_VILLESAVIVRE = T.StructType([
+    T.StructField("insee_code", T.StringType()), T.StructField("url", T.StringType()),
+    T.StructField("avis", T.ArrayType(AVIS_VILLESAVIVRE)), T.StructField("_source", T.StringType()),
+    T.StructField("_batch_id", T.StringType()), T.StructField("_date_collecte", T.StringType()),
+])
+POST_REDDIT = T.StructType([
+    T.StructField("id", T.StringType()), T.StructField("subreddit", T.StringType()),
+    T.StructField("created_utc", T.LongType()), T.StructField("title", T.StringType()),
+    T.StructField("selftext", T.StringType()), T.StructField("author", T.StringType()),
+    T.StructField("niveau_geo", T.StringType()), T.StructField("code_geo", T.StringType()),
+    T.StructField("_source", T.StringType()), T.StructField("_batch_id", T.StringType()),
+])
+COMMENTAIRE_REDDIT = T.StructType([
+    T.StructField("id", T.StringType()), T.StructField("post_id", T.StringType()),
+    T.StructField("parent_id", T.StringType()), T.StructField("created_utc", T.LongType()),
+    T.StructField("body", T.StringType()), T.StructField("author", T.StringType()),
+    T.StructField("subreddit_demande", T.StringType()),
+    T.StructField("niveau_geo", T.StringType()), T.StructField("code_geo", T.StringType()),
+    T.StructField("_source", T.StringType()), T.StructField("_batch_id", T.StringType()),
 ])
 
 
@@ -145,6 +189,7 @@ def avis_villes_en_france(fiches):
         F.to_date("date", "dd/MM/yyyy").alias("date_publication"),
         "auteur",
         "note",
+        F.lit(None).cast(NOTES_CRITERES).alias("notes_criteres"),
         "texte", "points_positifs", "points_negatifs",
         F.lit(None).cast(CONTEXTE).alias("contexte"),
         "_source", F.col("_batch_id").alias("_batch_id_collecte"),
@@ -163,12 +208,84 @@ def avis_routard(fils):
         F.to_date(F.to_timestamp("date")).alias("date_publication"),
         "auteur",
         F.lit(None).cast("double").alias("note"),
+        F.lit(None).cast(NOTES_CRITERES).alias("notes_criteres"),
         "texte",
         F.lit(None).cast("string").alias("points_positifs"),
         F.lit(None).cast("string").alias("points_negatifs"),
         F.struct("fil_id", "titre", "numero", "reponse_a").cast(CONTEXTE).alias("contexte"),
         "_source", F.col("_batch_id").alias("_batch_id_collecte"),
     )
+
+
+def avis_villesavivre(communes_vav):
+    a = communes_vav.select("insee_code", "url", "_source", "_batch_id",
+                            F.explode("avis").alias("a")).select("insee_code", "url", "_source", "_batch_id", "a.*")
+    criteres = F.create_map(*[x for champ, cle in CRITERES_VILLESAVIVRE.items() for x in (F.lit(cle), F.col(champ))])
+    return a.select(
+        F.concat(F.lit("villesavivre:"), F.col("id").cast("string")).alias("_id"),
+        F.lit("villesavivre").alias("source"),
+        F.concat("url", F.lit("#avis-"), F.col("id").cast("string")).alias("url"),
+        F.col("insee_code").alias("code_insee"),
+        F.lit(None).cast("string").alias("code_region_source"),
+        F.to_date(F.to_timestamp("created_at")).alias("date_publication"),
+        F.col("pseudo").alias("auteur"),
+        F.col("score_global").alias("note"),
+        F.map_filter(criteres, lambda k, v: v.isNotNull()).alias("notes_criteres"),
+        "texte",
+        F.lit(None).cast("string").alias("points_positifs"),
+        F.lit(None).cast("string").alias("points_negatifs"),
+        F.lit(None).cast(CONTEXTE).alias("contexte"),
+        "_source", F.col("_batch_id").alias("_batch_id_collecte"),
+    )
+
+
+def avis_reddit(posts, commentaires):
+    """Posts sur le cadre de vie + commentaires collectés ; rattachement par le subreddit."""
+    def geo():
+        return (F.when(F.col("niveau_geo") == "commune", F.col("code_geo")).alias("code_insee"),
+                F.when(F.col("niveau_geo") == "region", F.col("code_geo")).alias("code_region_source"))
+
+    def present(c):  # « [deleted] » / « [removed] » : contenu supprimé sur Reddit
+        return F.when(~F.col(c).isin("[deleted]", "[removed]"), F.col(c))
+
+    sans_ = F.lit(None).cast("string")
+    morceaux = []
+    if posts is not None:
+        p = posts.filter(F.concat_ws(" ", "title", "selftext").rlike(MOTS_CADRE_DE_VIE))
+        morceaux.append(p.select(
+            F.concat(F.lit("reddit:"), "id").alias("_id"), F.lit("reddit").alias("source"),
+            F.concat(F.lit("https://www.reddit.com/r/"), "subreddit", F.lit("/comments/"), "id").alias("url"),
+            *geo(), F.to_date(F.from_unixtime("created_utc")).alias("date_publication"),
+            present("author").alias("auteur"), F.lit(None).cast("double").alias("note"),
+            F.lit(None).cast(NOTES_CRITERES).alias("notes_criteres"),
+            F.concat_ws("\n", "title", present("selftext")).alias("texte"),
+            sans_.alias("points_positifs"), sans_.alias("points_negatifs"),
+            F.struct(F.col("id").alias("fil_id"), F.col("title").alias("titre"), F.lit(0).cast("long").alias("numero"),
+                     F.lit(None).cast("long").alias("reponse_a")).cast(CONTEXTE).alias("contexte"),
+            "_source", F.col("_batch_id").alias("_batch_id_collecte"),
+        ))
+    if commentaires is not None:
+        c = commentaires.filter(F.col("id").isNotNull())  # lignes « vide » : marqueurs de reprise du collecteur
+        if posts is not None:
+            c = c.join(posts.select(F.col("id").alias("post_id"), F.col("title").alias("titre")), "post_id", "left")
+        else:
+            c = c.withColumn("titre", sans_)
+        morceaux.append(c.select(
+            F.concat(F.lit("reddit:"), "id").alias("_id"), F.lit("reddit").alias("source"),
+            F.concat(F.lit("https://www.reddit.com/r/"), "subreddit_demande", F.lit("/comments/"), "post_id",
+                     F.lit("/_/"), "id").alias("url"),
+            *geo(), F.to_date(F.from_unixtime("created_utc")).alias("date_publication"),
+            present("author").alias("auteur"), F.lit(None).cast("double").alias("note"),
+            F.lit(None).cast(NOTES_CRITERES).alias("notes_criteres"),
+            present("body").alias("texte"),
+            sans_.alias("points_positifs"), sans_.alias("points_negatifs"),
+            F.struct(F.col("post_id").alias("fil_id"), F.col("titre"), F.lit(None).cast("long").alias("numero"),
+                     F.lit(None).cast("long").alias("reponse_a")).cast(CONTEXTE).alias("contexte"),
+            "_source", F.col("_batch_id").alias("_batch_id_collecte"),
+        ))
+    if not morceaux:
+        return None
+    return morceaux[0] if len(morceaux) == 1 else morceaux[0].unionByName(morceaux[1])
 
 
 def territoire_et_marques(avis, communes):
@@ -193,7 +310,7 @@ def territoire_et_marques(avis, communes):
         F.lit(None).cast("string").alias("quartier"),
         "date_publication",
         F.when(F.col("auteur").isNotNull(), F.sha2(F.concat_ws(":", "source", "auteur"), 256)).alias("auteur_hash"),
-        "note", "texte", "points_positifs", "points_negatifs", "contexte",
+        "note", "notes_criteres", "texte", "points_positifs", "points_negatifs", "contexte",
         (vide(F.col("texte")) & vide(F.col("points_positifs")) & vide(F.col("points_negatifs"))).alias("texte_vide"),
         ((F.length("texte_norm") >= LONGUEUR_MIN_DOUBLON) & (rang > 1)).alias("doublon"),
         "_source", "_batch_id_collecte",
@@ -229,6 +346,17 @@ def executer():
         fils = (fils.withColumn("r", F.row_number().over(
             Window.partitionBy("fil_id").orderBy(F.col("_batch_id").desc()))).filter("r = 1").drop("r"))
         morceaux.append(avis_routard(fils))
+    vav = lire_json(spark, url, "bronze/avis/villesavivre/communes.jsonl", COMMUNE_VILLESAVIVRE)
+    if vav is not None:
+        vav = (vav.withColumn("r", F.row_number().over(
+            Window.partitionBy("insee_code").orderBy(F.col("_date_collecte").desc()))).filter("r = 1").drop("r"))
+        morceaux.append(avis_villesavivre(vav))
+    posts = lire_json(spark, url, "bronze/avis/reddit/posts.jsonl", POST_REDDIT)
+    comms = lire_json(spark, url, "bronze/avis/reddit/commentaires.jsonl", COMMENTAIRE_REDDIT)
+    reddit = avis_reddit(posts.dropDuplicates(["id"]) if posts is not None else None,
+                         comms.dropDuplicates(["id"]) if comms is not None else None)
+    if reddit is not None:
+        morceaux.append(reddit)
     if not morceaux:
         raise SystemExit("aucune source d'avis dans le lac (bronze/avis/...) : lancer d'abord un collecteur")
 

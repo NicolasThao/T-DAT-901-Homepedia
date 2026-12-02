@@ -247,8 +247,8 @@ Premier lot (02/12/2026, Routard complet + échantillon de 520 fiches villes-en-
 |---|---|---|---|
 | villes-en-france.fr | `scraping/villes_en_france/collecte.py` | `villes_en_france/fiches.jsonl` | une fiche commune (notes agrégées + ≤ 30 commentaires) |
 | Forums Routard | `scraping/routard/collecte.py` | `routard/fils.jsonl` | un fil complet (tous ses messages) |
-| villesavivre.fr | à écrire | `villesavivre/…` | |
-| Reddit (Arctic Shift) | à écrire | `reddit/…` | |
+| villesavivre.fr | `scraping/villesavivre/collecte.py` | `villesavivre/communes.jsonl` | une commune et ses avis (pages département → communes ayant au moins un avis) |
+| Reddit (API Arctic Shift) | `scraping/reddit/collecte.py` | `reddit/posts.jsonl`, `reddit/commentaires.jsonl` | un post ; un commentaire (seulement pour les posts sur le cadre de vie, ≥ 3 commentaires) |
 
 ### Document `avis` (argent) : un avis, un commentaire ou un message de forum
 
@@ -264,9 +264,10 @@ Premier lot (02/12/2026, Routard complet + échantillon de 520 fiches villes-en-
 | `date_publication` | date | date de l'avis / du message (pas celle de la collecte) |
 | `auteur_hash` | texte | SHA-256 du pseudonyme : sert au dédoublonnage, le pseudonyme n'est pas chargé |
 | `note` | réel \| null | note individuelle ramenée sur 5, si la source en donne une |
+| `notes_criteres` | objet \| null | notes par critère sur 5 quand la source les donne (villesavivre : culture, education, environnement, sante, securite, services, sport, transports) |
 | `texte` | texte | corps de l'avis ; pour un message de forum, sans les citations d'autres messages |
 | `points_positifs`, `points_negatifs` | texte \| null | blocs « ce que j'aime / ce que je n'aime pas » quand la source les sépare |
-| `contexte` | objet \| null | forum : `{fil_id, titre, numero, reponse_a}` |
+| `contexte` | objet \| null | forum : `{fil_id, titre, numero, reponse_a}` ; Reddit : `fil_id` = id du post, `numero` 0 pour le post lui-même |
 | `nlp` | objet \| null | rempli plus tard : sentiment, thèmes (sécurité, bruit, transports…), quartier |
 | `_source`, `_batch_id`, `_date_ingestion` | | colonnes techniques, comme le domaine prix |
 
@@ -285,4 +286,7 @@ Règles de standardisation (appliquées par l'étape argent) :
 - pas de pseudonyme ni de contenu de profil stocké (seulement le hash) ;
 - un message vide après retrait des citations est marqué, pas supprimé (même principe que les ventes douteuses) ;
 - doublons (même texte normalisé d'au moins 50 caractères, toutes sources) : marqués `doublon`, le plus ancien ne l'est pas ;
-- message Routard sans commune dans le titre : région de la sous-catégorie, sinon `niveau_geo` NULL (conservé).
+- message Routard sans commune dans le titre : région de la sous-catégorie, sinon `niveau_geo` NULL (conservé) ;
+- Reddit : rattachement par le subreddit (r/Nantes → 44109, r/Bretagne → région 53) ; posts gardés s'ils parlent de
+  cadre de vie (même liste de mots que le collecteur) ; « [deleted] » / « [removed] » → texte vide ; une partie des
+  posts des grandes villes est en anglais (touristes) : la langue sera détectée à l'étape NLP.

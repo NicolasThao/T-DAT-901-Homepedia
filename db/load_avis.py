@@ -73,6 +73,8 @@ def main():
     if not df["_id"].is_unique:
         raise SystemExit("argent/avis : _id non unique, chargement refusé")
 
+    # Colonne map Parquet (notes_criteres) : pyarrow la rend en liste de paires (clé, valeur)
+    df["notes_criteres"] = df["notes_criteres"].map(lambda m: dict(m) if isinstance(m, list) else None)
     documents = [{k: propre(v) for k, v in rec.items()} | {"nlp": None} for rec in df.to_dict("records")]
     collection = mongo()[COLLECTION]
     for i in range(0, len(documents), PAQUET):
