@@ -17,7 +17,7 @@ c'est le premier chantier du palier qui commence le 23/11.
 | Bases | PostgreSQL/PostGIS (ventes, communes, contours, indicateurs) + MongoDB (annonces brutes) ; 5 593 305 ventes, qualité marquée (hors marché, prix douteux), jamais supprimée | `db/check.py` : **75/75 PASS** |
 | Big data | Pipeline Spark en 3 étapes (bronze → argent → or, puis contrôles) : 274 820 indicateurs (médiane, quartiles, déciles, prix d'un bien, surface, nombre de ventes) par commune, département, région, type de bien et année | 22/22 contrôles du pipeline ; argent Spark = base actuelle, **0 écart** sur les 5,6 M ventes ; chaque indicateur recalculé en SQL, 0 écart |
 | Visualisation | App Streamlit : carte région → département → commune, modes Prix et Évolution (2 années au choix), tableau triable et exportable avec les nouveaux indicateurs, provenance des chiffres affichée | `app/test_app.py` : **34 passed** |
-| Cloud | Pipeline écrit au format « action PySpark » d'OVHcloud Data Platform, testé sous Spark 3.4 et 4.0 (mêmes résultats) ; procédure de déploiement, commandes OVHcloud Shell, script d'API `ovh/dp.sh` | `docs/deploiement_ovh.md` ; **déploiement réel : pas fait** |
+| Cloud | Pipeline écrit au format « action PySpark » d'OVHcloud Data Platform, testé sous Spark 3.4 et 4.0 (mêmes résultats) ; procédure de déploiement, commandes OVHcloud Shell, script d'API `ovh/dp.sh` | `docs/deploiement_ovh.md` ; **déployé (MAJ 02/12)** |
 | Deck FU2 | 14 slides, chiffres extraits de la base par script, vérifiés automatiquement | `docs/followup2/verif_deck.py` PASS |
 
 Décisions prises (registre de décisions, résumé) :
@@ -53,6 +53,49 @@ conventions** du projet. Ce qui en vient, et où c'est dans le code :
 Sources de l'« étape 1 » de la TODO : DVF ✔, contours ✔ (geo.api), revenus INSEE ✘ (palier 3), avis textuels ✘ (palier 2).
 
 ## 4. Ce qui reste
+
+### Mise à jour du 2 décembre 2026
+
+Fait : **déploiement du pipeline prix sur OVHcloud** (Nicolas).
+
+Reste à faire côté data :
+
+| # | Quoi | Piste | Domaine |
+|---|---|---|---|
+| 1 | ~~Trouver une source de commentaires / avis par zone géographique~~ **choisi** (voir ci-dessous) | 4 sources retenues | texte |
+| 2 | Récupérer les données socio-éco INSEE | revenus (Filosofi), population (recensement), chômage, etc. ; jointure par `code_insee` | socio-éco |
+| 3 | Écrire les fetch (ingestion bronze) de ces sources | un script par source dans `pipelines/<domaine>/`, sur le modèle de `pipelines/prix/` | texte, socio-éco |
+| 4 | Choisir les métriques parmi celles présentées par Nicolas et les calculer | couche or + contrôles PASS/FAIL, puis chargement PostgreSQL | tous |
+
+Ordre conseillé : 1 et 2 en parallèle (choix des sources), puis 3, puis 4. Les métriques retenues conditionnent
+les colonnes à garder en argent : les fixer avant d'écrire les étapes argent → or.
+
+### Sources d'avis retenues (décision du 2 décembre 2026)
+
+Volumes mesurés le 02/12 sur échantillons, sauf mention contraire (estimations, à confirmer à la collecte).
+
+| Source | Accès | Rattachement géo | Volume estimé | Rôle |
+|---|---|---|---|---|
+| [villes-en-france.fr](https://villes-en-france.fr/) | `robots.txt` autorise (`Allow: /`), sitemap des 34 932 communes | code INSEE dans le JSON-LD de la page (`identifier`, 100/100 fiches), URL au code postal | **mesuré** (`scraping/villes_en_france/explore.py`, 80 communes au hasard + 20 grandes villes) : ~110 000 notes (75/80 communes notées, ~3 par village), **~4 000 commentaires rédigés** seulement ; la page n'affiche que les 30 plus détaillés (Lyon : 30 sur 112). Médiane 97 mots, 2007 → 2026, 6 critères notés | couverture de toutes les communes par les notes ; validation du sentiment |
+| [villesavivre.fr](https://www.villesavivre.fr/) | `robots.txt` autorise (sauf `/api/`, `/post-avis/`) | code INSEE dans l'URL (`nantes-44109`) | 1 000 – 3 000 (Nantes : 2) | appoint |
+| [Forums Routard](https://www.routard.com/forums/) | `/forums/t/*` autorisé ; Discourse, ajouter `.json` à l'URL | région par la catégorie (24 sous-catégories France) ; commune / quartier par le titre | 3 régions mesurées : 166 fils « vivre / habiter » sur 1 242, 1 463 messages → ~6 000 – 8 000 messages sur la France | quartiers, régions |
+| Reddit (archives Pushshift / [Arctic Shift](https://arctic-shift.photon-reddit.com/)) | archives publiques, pas de scraping | commune par le subreddit (r/Lyon, r/toulouse…) ; quartier par le texte | 1,6 M commentaires bruts mesurés sur les subreddits villes / régions ; 15 000 – 50 000 pertinents estimés (part non mesurée) | volume, traitement Spark |
+
+Total : ~26 000 – 65 000 textes + ~110 000 notes. Biais vers les grandes villes (Reddit) : afficher le nombre d'avis par
+zone et ne pas calculer de score sous un seuil.
+
+Écartées :
+- **ville-ideale.fr** : meilleur corpus (~200 avis par grande ville, 9 notes /10), mais `robots.txt` bloque tous les robots
+  et le site bloque activement (pages vides après ~20 requêtes). Contourner le blocage est exclu. Pourra revenir si le
+  site donne son accord.
+- **bien-dans-ma-ville.fr** : avis par quartier, mais bloqué par Cloudflare.
+- icimarue (0 avis réel), monaviscitoyen (enquêtes nationales), Yelp et Doctissimo (`robots.txt`), Tripadvisor (anti-bot),
+  blogs d'agences (promotionnels). Numbeo : notes seulement, pas de texte. Grand Débat National (data.gouv, 2019) : réserve.
+
+Méthodologie de collecte à documenter (sujet : sourcing à justifier) : User-Agent nommant le projet, ≥ 1 s entre
+requêtes, cache local, aucune page interdite par `robots.txt`, arrêt immédiat en cas de blocage.
+
+### Planning initial (19/11)
 
 | Palier | Quoi | Prérequis |
 |---|---|---|
