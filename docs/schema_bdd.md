@@ -222,3 +222,51 @@ Prix/m² médian des appartements, ventes DVF face aux annonces Orpi, par commun
 - La position GPS des annonces est approximative ; 2 à 3 annonces de communes fusionnées sont rattachées à la commune voisine.
 - Le JSON Orpi stocké dans Mongo contient 48 champs déjà extraits, pas la page complète.
 - Le champ `nlp` de `annonces_brutes` est vide : le sentiment n'est pas encore calculé.
+
+---
+
+## 7. Domaine avis (en cours) : collection MongoDB `avis`
+
+Sources retenues et volumes : `docs/point_equipe.md`, section « Sources d'avis retenues ». Chaque source a son
+collecteur, qui écrit la couche **bronze** sans transformation (un fichier JSONL par source) ; l'étape argent
+normalise tout dans **un seul format**, chargé dans la collection `avis`. Ni l'étape argent ni le chargement ne
+sont encore écrits.
+
+| Source | Collecteur | Bronze (`data/lac/bronze/avis/…`) | Une ligne bronze = |
+|---|---|---|---|
+| villes-en-france.fr | `scraping/villes_en_france/collecte.py` | `villes_en_france/fiches.jsonl` | une fiche commune (notes agrégées + ≤ 30 commentaires) |
+| Forums Routard | `scraping/routard/collecte.py` | `routard/fils.jsonl` | un fil complet (tous ses messages) |
+| villesavivre.fr | à écrire | `villesavivre/…` | |
+| Reddit (Arctic Shift) | à écrire | `reddit/…` | |
+
+### Document `avis` (argent) : un avis, un commentaire ou un message de forum
+
+| Champ | Type | Règle |
+|---|---|---|
+| `_id` | texte | `<source>:<id dans la source>` (ex. `routard:123456`) : rechargement idempotent |
+| `source` | texte | `villes-en-france`, `villesavivre`, `routard`, `reddit` |
+| `url` | texte | page d'origine (fiche, fil, commentaire) |
+| `niveau_geo` | texte | niveau le plus fin connu : `commune`, `departement` ou `region` |
+| `code_insee` | texte(5) \| null | commune : code de la fiche (villes-en-france, villesavivre), du titre du fil (Routard), du subreddit (Reddit) |
+| `code_departement`, `code_region` | texte \| null | déduits du référentiel PostgreSQL ; Routard sans commune : région de la sous-catégorie |
+| `quartier` | texte \| null | nom de quartier repéré dans le texte (étape NLP), jamais inventé |
+| `date_publication` | date | date de l'avis / du message (pas celle de la collecte) |
+| `auteur_hash` | texte | SHA-256 du pseudonyme : sert au dédoublonnage, le pseudonyme n'est pas chargé |
+| `note` | réel \| null | note individuelle ramenée sur 5, si la source en donne une |
+| `texte` | texte | corps de l'avis ; pour un message de forum, sans les citations d'autres messages |
+| `points_positifs`, `points_negatifs` | texte \| null | blocs « ce que j'aime / ce que je n'aime pas » quand la source les sépare |
+| `contexte` | objet \| null | forum : `{fil_id, titre, numero, reponse_a}` |
+| `nlp` | objet \| null | rempli plus tard : sentiment, thèmes (sécurité, bruit, transports…), quartier |
+| `_source`, `_batch_id`, `_date_ingestion` | | colonnes techniques, comme le domaine prix |
+
+Les **notes agrégées par commune** (note globale, notes par critère, nombre d'avis de villes-en-france) ne sont pas
+des avis : elles iront dans une table PostgreSQL au grain `(niveau_geo, code_geo, source)`, à côté de
+`indicateurs_prix`.
+
+Index prévus : `code_insee`, `(code_region, source)`, `date_publication`, texte sur `texte` + `points_positifs` +
+`points_negatifs` (langue française).
+
+Règles de standardisation prévues :
+- pas de pseudonyme ni de contenu de profil stocké (seulement le hash) ;
+- un message vide après retrait des citations est marqué, pas supprimé (même principe que les ventes douteuses) ;
+- doublons inter-sources (même texte, à la normalisation des espaces près) : marqués, le plus ancien est gardé.
