@@ -15,6 +15,8 @@ bootstrap/data/*.csv.zip
 
 # Données scrapées (regenerables, pas versionnees)
 scraping/orpi/data/
+scraping/villes_en_france/data/
+scraping/routard/data/
 
 # Sorties Spark
 */_SUCCESS
