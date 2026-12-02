@@ -1,0 +1,5 @@
+# Étape NLP du pipeline avis (pipelines/avis/nlp.py), en plus de requirements.txt.
+# PyTorch CPU : pip install -r pipelines/avis/requirements-nlp.txt --extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+transformers==5.25.0
+sentencepiece

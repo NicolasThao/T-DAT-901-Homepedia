@@ -109,6 +109,53 @@ CREATE TABLE IF NOT EXISTS notes_habitants (
     PRIMARY KEY (niveau_geo, code_geo, source)
 );
 
+-- Indicateurs des avis (domaine avis, 2026-12-02) : or/indicateurs_avis de pipelines/avis/argent_vers_or.py, chargé
+-- par db/load_avis.py seulement si or/controles_avis est entièrement PASS. Moyennes et parts NULL quand la zone a
+-- moins de 5 avis analysés (comptes toujours renseignés). sentiment_* : espérance en étoiles (1 à 5) du modèle
+-- cmarkea/distilcamembert-base-sentiment ; part_<thème> : part des avis analysés qui citent le thème.
+CREATE TABLE IF NOT EXISTS indicateurs_avis (
+    niveau_geo              text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
+    code_geo                varchar(5) NOT NULL,
+    nb_avis                 integer NOT NULL,
+    nb_avis_analyses        integer NOT NULL,
+    nb_sources              integer NOT NULL,
+    date_min                date,
+    date_max                date,
+    note_habitants_moyenne  double precision,
+    nb_notes_habitants      integer NOT NULL,
+    sentiment_moyen         double precision,
+    part_negatif            double precision,
+    part_positif            double precision,
+    part_securite              double precision,
+    sentiment_securite         double precision,
+    part_bruit                 double precision,
+    sentiment_bruit            double precision,
+    part_proprete              double precision,
+    sentiment_proprete         double precision,
+    part_transports            double precision,
+    sentiment_transports       double precision,
+    part_commerces             double precision,
+    sentiment_commerces        double precision,
+    part_ecoles                double precision,
+    sentiment_ecoles           double precision,
+    part_nature                double precision,
+    sentiment_nature           double precision,
+    part_logement              double precision,
+    sentiment_logement         double precision,
+    part_emploi                double precision,
+    sentiment_emploi           double precision,
+    part_sante                 double precision,
+    sentiment_sante            double precision,
+    part_culture_loisirs       double precision,
+    sentiment_culture_loisirs  double precision,
+    part_ambiance              double precision,
+    sentiment_ambiance         double precision,
+    _source                 text NOT NULL,
+    _date_ingestion         timestamptz NOT NULL,
+    _batch_id               text NOT NULL,
+    PRIMARY KEY (niveau_geo, code_geo)
+);
+
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque

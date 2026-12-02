@@ -4,10 +4,12 @@ cf. docs/schema_bdd.md section 7) :
   - argent/avis/            -> MongoDB, collection avis
   - argent/notes_communes/  -> PostgreSQL, table notes_habitants (commune, puis département et région : moyennes
                                pondérées par le nombre d'avis ; remplacement complet en une transaction)
+  - or/indicateurs_avis/    -> PostgreSQL, table indicateurs_avis, seulement si or/controles_avis est entièrement
+                               PASS et porte sur ce même lot (sinon : message, table inchangée)
 
 Un document = un avis au format commun ; _id = « <source>:<id dans la source> ». Les lignes marquées (texte_vide,
 doublon, niveau_geo NULL) sont chargées avec leur marque : c'est à la lecture de les écarter.
-Le champ nlp est vide : il recevra le sentiment, les thèmes et le quartier, sans changer la structure.
+Le champ nlp vient de argent/avis_nlp (pipelines/avis/nlp.py : langue, sentiment, thèmes) ; vide si pas encore analysé.
 
 Rejouable : remplacement par _id (upsert) ; les avis d'un lot précédent absents du lot chargé sont supprimés
 (la couche argent est toujours complète). Les index sont recréés sans effet s'ils existent.
@@ -16,8 +18,10 @@ Usage : python db/load_avis.py [--lac data/lac]
 """
 
 import argparse
+import csv
 import math
 from datetime import date, datetime, time
+from pathlib import Path
 
 import pandas as pd
 import pymongo
@@ -75,7 +79,9 @@ def main():
 
     # Colonne map Parquet (notes_criteres) : pyarrow la rend en liste de paires (clé, valeur)
     df["notes_criteres"] = df["notes_criteres"].map(lambda m: dict(m) if isinstance(m, list) else None)
-    documents = [{k: propre(v) for k, v in rec.items()} | {"nlp": None} for rec in df.to_dict("records")]
+    nlp = lire_nlp(args.lac)
+    documents = [{k: propre(v) for k, v in rec.items()} | {"nlp": nlp.get(rec["_id"])}
+                 for rec in df.to_dict("records")]
     collection = mongo()[COLLECTION]
     for i in range(0, len(documents), PAQUET):
         collection.bulk_write([pymongo.ReplaceOne({"_id": d["_id"]}, d, upsert=True)
@@ -94,6 +100,53 @@ def main():
     print(f"Mongo : {len(documents)} avis dans {COLLECTION} (lot {lots[0]}), {supprimes} anciens supprimés")
     print(par_source.to_string())
     charger_notes(args.lac)
+    charger_indicateurs(args.lac)
+
+
+def lire_csv_spark(dossier: Path) -> list[dict]:
+    parts = sorted(dossier.glob("part-*.csv")) if dossier.exists() else []
+    lignes = []
+    for f in parts:
+        with f.open(encoding="utf-8", newline="") as h:
+            lignes += list(csv.DictReader(h))
+    return lignes
+
+
+def charger_indicateurs(lac):
+    lac = Path(lac)
+    rapport = lire_csv_spark(lac / "or" / "controles_avis")
+    indicateurs = lire_csv_spark(lac / "or" / "indicateurs_avis")
+    if not rapport or not indicateurs:
+        print("or/indicateurs_avis ou or/controles_avis absent : indicateurs_avis non chargée "
+              "(lancer argent_vers_or.py puis controles.py)")
+        return
+    echecs = [r["controle"] for r in rapport if r["ok"].lower() != "true"]
+    lots, lots_rapport = {r["_batch_id"] for r in indicateurs}, {r["_batch_id"] for r in rapport}
+    if echecs or len(lots) != 1 or lots != lots_rapport:
+        print(f"lot or refusé, indicateurs_avis inchangée : contrôles en échec {echecs}, lot {lots}, contrôlé {lots_rapport}")
+        return
+    colonnes = list(indicateurs[0].keys())
+    with postgres() as conn:
+        conn.execute((DB_DIR / "postgres" / "schema.sql").read_text(encoding="utf-8"))
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute("TRUNCATE indicateurs_avis")
+            with cur.copy(f"COPY indicateurs_avis ({', '.join(colonnes)}) FROM STDIN") as copy:
+                for r in indicateurs:
+                    copy.write_row([r[c] if r[c] != "" else None for c in colonnes])
+            compte = dict(cur.execute("SELECT niveau_geo, count(*) FROM indicateurs_avis GROUP BY 1").fetchall())
+    print(f"PostgreSQL : indicateurs_avis {compte} (lot {lots.pop()}, {len(rapport)} contrôles PASS)")
+
+
+def lire_nlp(lac) -> dict:
+    """_id -> champ nlp (langue, sentiment, thèmes) de pipelines/avis/nlp.py ; dernier calcul retenu par avis."""
+    dossier = Path(lac) / "argent" / "avis_nlp"
+    if not dossier.exists() or not any(dossier.glob("*.parquet")):
+        print("argent/avis_nlp absent : champ nlp vide (lancer pipelines/avis/nlp.py)")
+        return {}
+    n = pd.read_parquet(dossier).sort_values("_date_analyse").drop_duplicates("_id", keep="last")
+    champs = ["langue", "sentiment", "sentiment_note", "sentiment_confiance", "themes", "modele", "_date_analyse"]
+    return {r["_id"]: {c: propre(list(r[c]) if c == "themes" else r[c]) for c in champs}
+            for r in n.to_dict("records")}
 
 
 def charger_notes(lac):
