@@ -168,8 +168,13 @@ def lire_json(spark, url, chemin, schema):
         df = spark.read.schema(schema).json(url(chemin))
         df.limit(1).count()  # force la lecture : fichier absent -> exception ici
         return df
-    except Exception as e:  # AnalysisException (chemin absent) : la source n'a pas encore été collectée
-        journal(f"source sautée, {chemin} illisible : {type(e).__name__}")
+    except Exception as e:
+        # Seul un fichier absent (source pas encore collectée) fait sauter la source. Toute autre erreur (timeout S3,
+        # droits, JSON illisible) arrête l'étape : sinon la source disparaîtrait de argent/avis, puis de Mongo.
+        if not any(m in str(e) for m in ("PATH_NOT_FOUND", "Path does not exist", "FileNotFoundException",
+                                         "NoSuchKey")):
+            raise
+        journal(f"source sautée, {chemin} absent")
         return None
 
 

@@ -110,16 +110,20 @@ def controles_nlp(spark, url):
     n_a = a.count()
     couverts = a.join(nlp.select("_id"), "_id", "left_semi").count()
     hors = nlp.filter(F.col("sentiment_note").isNotNull() & ~F.col("sentiment_note").between(1, 5)).count()
+    lot_argent = [r._batch_id for r in a.select("_batch_id").distinct().collect()]
     v = spark.read.option("multiLine", True).json(url("argent/avis_nlp_validation.json")).first()
-    rho = v["spearman_sentiment_note"] if v is not None else None
+    v = v.asDict() if v is not None else {}
+    rho = v.get("spearman_sentiment_note")
     couverture = couverts / n_a if n_a else 0
     return [
+        ("nlp : validation calculée sur le lot argent courant", [v.get("_batch_id")] == lot_argent,
+         f"validation {v.get('_batch_id')}, argent {lot_argent}"),
         (f"nlp : au moins {COUVERTURE_NLP_MIN:.0%} des avis analysables analysés", couverture >= COUVERTURE_NLP_MIN,
          f"{couverts}/{n_a} ({couverture:.1%})"),
         ("nlp : sentiment entre 1 et 5 étoiles", hors == 0, f"{hors} hors bornes"),
         (f"nlp : sentiment corrélé aux notes des habitants (Spearman >= {SPEARMAN_MIN})",
          rho is not None and rho >= SPEARMAN_MIN,
-         f"rho = {rho} sur {v['avis_notes_compares'] if v is not None else 0} avis notés"),
+         f"rho = {rho} sur {v.get('avis_notes_compares', 0)} avis notés"),
     ]
 
 

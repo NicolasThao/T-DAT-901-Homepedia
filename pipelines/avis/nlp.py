@@ -16,11 +16,12 @@ pipelines/avis/requirements-nlp.txt. Lancement : python pipelines/avis/nlp.py [-
    pas de score de sentiment par thème à ce stade.
 
 Lignes analysées : avis non vides et non doublons. Incrémental : un avis déjà analysé avec le même texte
-(empreinte SHA-256) n'est pas recalculé ; les résultats s'ajoutent par paquets dans argent/avis_nlp/ (un fichier
+(empreinte SHA-256 du texte et de VERSION_REGLES) n'est pas recalculé ; les résultats s'ajoutent par paquets dans argent/avis_nlp/ (un fichier
 Parquet par paquet), on peut donc interrompre et relancer.
 
 Validation : sur les avis qui ont une note donnée par l'habitant (villes-en-france, villesavivre), corrélation de
-Spearman entre sentiment_note et la note, et accord de polarité ; écrite dans argent/avis_nlp_validation.json.
+Spearman entre sentiment_note et la note, et accord de polarité ; écrite dans argent/avis_nlp_validation.json à
+chaque lancement, avec le lot argent validé (spearman_sentiment_note NULL s'il n'y a aucun avis noté comparable).
 """
 
 import argparse
@@ -36,19 +37,28 @@ RACINE = Path(__file__).resolve().parents[2]
 MODELE = "cmarkea/distilcamembert-base-sentiment"
 LONGUEUR_MAX = 256
 PAQUET = 256
-MOTS_MIN_LANGUE = 4
+MOTS_MIN_LANGUE = 3
+# Version des règles langue et thèmes : entre dans l'empreinte, donc la changer fait réanalyser tous les avis
+VERSION_REGLES = "2"
 
-MOTS_FR = set("le la les un une des du de et est sont pas que qui pour dans sur avec mais ou je il elle on nous vous "
-              "ils au aux ce cette ces mon ma mes son sa ses tres plus bien tout ville quartier".split())
-MOTS_EN = set("the a an and is are not that which for in on with but or i he she we you they it this these my his "
+# Mots-outils propres à chaque langue. Écartés car communs aux deux : « a » (il a / a city), « on », « or ».
+# Les élisions sont découpées (c'est -> c, est ; it's -> it, s).
+MOTS_FR = set("le la les un une des du de et est sont pas que qui pour dans sur avec mais ou où je il elle nous vous "
+              "ils au aux ce cette ces mon ma mes son sa ses très tres plus bien tout à ça ca en ne y se c j l d n qu "
+              "été être avoir aussi leur leurs ville quartier".split())
+MOTS_EN = set("the an and is are not that which for in with but i he she we you they it this these my his "
               "her their very more good all city neighborhood neighbourhood area".split())
 
+# Chaque mot-clé commence à une frontière de mot (\b ajouté par RE_THEMES) : sinon « aimer » contient « mer »,
+# « marcher » contient « cher », « transport » contient « sport ».
 THEMES = {
-    "securite": r"s[ée]curit|ins[ée]curit|agress|cambriol|vol(s)?\b|dealer|deal\b|trafic|d[ée]linquan|violen|police|racaille|danger",
+    "securite": r"s[ée]curit|ins[ée]curit|agress|cambriol|vols?\b|dealer|deal\b|trafic|d[ée]linquan|violen|police|racaille|danger",
     "bruit": r"bruit|bruyant|nuisance|tapage|calme\b|tranquill|silenc",
-    "proprete": r"propret|propre\b|sale\b|salet|d[ée]chet|ordure|crotte|tag(s)?\b|graffiti|insalubr",
-    "transports": r"transport|tram|bus\b|m[ée]tro|\bter\b|\btgv\b|gare|train|v[ée]lo|piste cyclable|circulation|bouchon|embouteill|stationnement|parking",
-    "commerces": r"commerce|magasin|boutique|supermarch|march[ée]\b|boulanger|restaurant|bars?\b|caf[ée]s?\b",
+    "proprete": r"propret|propre\b|sale\b|salet|d[ée]chet|ordure|crotte|tags?\b|graffiti|insalubr",
+    # « train » sauf « en train de » ; « gare(s) » sauf « garer »
+    "transports": r"transport|tram(?:way)?s?\b|bus\b|m[ée]tro|ter\b|tgv\b|gares?\b|(?<!en )trains?\b|v[ée]lo|piste cyclable|circulation|bouchon|embouteill|stationnement|parking",
+    # « marché(s) » accentué seulement : « ça marche » n'est pas un commerce
+    "commerces": r"commerce|magasin|boutique|supermarch|marchés?\b|boulanger|restaurant|bars?\b|caf[ée]s?\b",
     "ecoles": r"[ée]cole|coll[eè]ge|lyc[ée]e|cr[eè]che|universit|[ée]tudiant",
     "nature": r"parc\b|jardin|espace(s)? vert|for[eê]t|nature|arbre|verdure|plage|mer\b|montagne|campagne",
     "logement": r"logement|loyer|immobilier|appart|maison|prix\b|cher\b|ch[eè]re|propri[ée]taire|locataire|achat",
@@ -57,12 +67,12 @@ THEMES = {
     "culture_loisirs": r"culture|cin[ée]ma|th[ée][aâ]tre|mus[ée]e|concert|festival|sport|piscine|loisir|animation",
     "ambiance": r"ambiance|convivial|vivant|dynamique|mort\b|triste|accueil|habitants|voisin|mixit|communaut",
 }
-RE_THEMES = {t: re.compile(p, re.IGNORECASE) for t, p in THEMES.items()}
-RE_MOTS = re.compile(r"[a-zàâäçéèêëîïôöùûüÿœ']+", re.IGNORECASE)
+RE_THEMES = {t: re.compile(rf"\b(?:{p})", re.IGNORECASE) for t, p in THEMES.items()}
+RE_MOTS = re.compile(r"[a-zàâäçéèêëîïôöùûüÿœ]+", re.IGNORECASE)
 
 
 def langue(texte: str) -> str | None:
-    mots = [m.strip("'") for m in RE_MOTS.findall(texte.lower())]
+    mots = RE_MOTS.findall(texte.lower())
     if len(mots) < MOTS_MIN_LANGUE:
         return None
     fr, en = sum(m in MOTS_FR for m in mots), sum(m in MOTS_EN for m in mots)
@@ -76,7 +86,7 @@ def themes(texte: str) -> list[str]:
 
 
 def empreinte(texte: str) -> str:
-    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{VERSION_REGLES}\n{texte}".encode("utf-8")).hexdigest()
 
 
 def texte_complet(df: pd.DataFrame) -> pd.Series:
@@ -121,25 +131,33 @@ def spearman(x: pd.Series, y: pd.Series) -> float:
 
 
 def valider(lac: Path, avis: pd.DataFrame) -> dict:
-    nlp = pd.read_parquet(lac / "argent/avis_nlp").drop_duplicates("_id", keep="last")
-    v = avis[["_id", "source", "note"]].merge(nlp[["_id", "sentiment_note", "sentiment"]], on="_id")
-    v = v.dropna(subset=["note", "sentiment_note"])
-    if v.empty:
-        return {}
+    """Écrit toujours le fichier, avec le lot argent validé : un ancien résultat ne peut pas resservir.
+    Sans avis noté comparable, spearman_sentiment_note = None et le contrôle échoue."""
+    lot = str(avis["_batch_id"].iloc[0]) if len(avis) else None
+    dossier = lac / "argent/avis_nlp"
+    v = pd.DataFrame(columns=["_id", "source", "note", "sentiment_note", "sentiment"])
+    if dossier.exists() and any(dossier.glob("*.parquet")):
+        nlp = pd.read_parquet(dossier).sort_values("_date_analyse").drop_duplicates("_id", keep="last")
+        v = avis[["_id", "source", "note"]].merge(nlp[["_id", "sentiment_note", "sentiment"]], on="_id")
+        v = v.dropna(subset=["note", "sentiment_note"])
+    res = {"avis_notes_compares": int(len(v)), "spearman_sentiment_note": None, "_batch_id": lot,
+           "date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "modele": MODELE}
+    if not v.empty:
+        res |= valider_notes(v)
+    (lac / "argent/avis_nlp_validation.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    return res
+
+
+def valider_notes(v: pd.DataFrame) -> dict:
     polarite_note = v["note"].map(lambda n: "negatif" if n <= 2 else "neutre" if n < 4 else "positif")
-    res = {
-        "avis_notes_compares": int(len(v)),
+    return {
         "spearman_sentiment_note": round(spearman(v["sentiment_note"], v["note"]), 3),
         "accord_polarite": round(float((polarite_note == v["sentiment"]).mean()), 3),
         "accord_polarite_hors_neutres": round(float(
             (polarite_note == v["sentiment"])[(polarite_note != "neutre") & (v["sentiment"] != "neutre")].mean()), 3),
         "par_source": {s: {"n": int(len(g)), "spearman": round(spearman(g["sentiment_note"], g["note"]), 3)}
                        for s, g in v.groupby("source")},
-        "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "modele": MODELE,
     }
-    (lac / "argent/avis_nlp_validation.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
-    return res
 
 
 def main() -> None:

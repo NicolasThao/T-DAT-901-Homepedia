@@ -67,19 +67,48 @@ def lire_fil_complet(cli: Client, fil_id: int) -> list[dict] | None:
     for i in range(0, len(manquants), PAQUET):
         ids = "&".join(f"post_ids[]={pid}" for pid in manquants[i:i + PAQUET])
         suite = cli.json(f"{BASE}/t/{fil_id}/posts.json?{ids}")
-        for p in (suite or {}).get("post_stream", {}).get("posts", []):
+        if suite is None:
+            # Paquet en échec (503...) : le fil n'est pas écrit, la prochaine reprise le recollectera en entier
+            print(f"  fil {fil_id} incomplet, non enregistré")
+            return None
+        for p in suite.get("post_stream", {}).get("posts", []):
             posts[p["id"]] = p
     return [message(p) for p in sorted(posts.values(), key=lambda p: p.get("post_number") or 0)]
+
+
+def rattacher(sortie: Path, index: dict, re_noms: re.Pattern) -> None:
+    """Réécrit code_insee_titre / commune_titre avec la règle actuelle de commune_du_titre (fichier temporaire puis
+    remplacement : le fichier d'origine reste intact en cas d'erreur)."""
+    tmp = sortie.with_suffix(".jsonl.tmp")
+    changes = total = 0
+    with sortie.open(encoding="utf-8") as f, tmp.open("w", encoding="utf-8") as out:
+        for l in f:
+            if not l.strip():
+                continue
+            fil = json.loads(l)
+            commune = commune_du_titre(fil["titre"], index, re_noms)
+            code = commune[0] if commune else None
+            changes += code != fil.get("code_insee_titre")
+            total += 1
+            fil.update(code_insee_titre=code, commune_titre=commune[1] if commune else None)
+            out.write(json.dumps(fil, ensure_ascii=False) + "\n")
+    tmp.replace(sortie)
+    print(f"{changes}/{total} fils rattaches differemment : {sortie}")
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--limite", type=int, help="nombre max de fils a collecter dans ce lancement")
     p.add_argument("--out", type=Path, default=SORTIE_DEFAUT)
+    p.add_argument("--rattacher", action="store_true",
+                   help="recalcule seulement la commune du titre des fils deja collectes (pas de collecte)")
     args = p.parse_args()
 
     index = index_communes()
     re_noms = re.compile(r"\b(" + "|".join(sorted(map(re.escape, index), key=len, reverse=True)) + r")\b")
+    if args.rattacher:
+        rattacher(args.out, index, re_noms)
+        return
     cli = Client()
     cats = cli.json(f"{BASE}/categories.json?include_subcategories=true")
     france = next(c for c in cats["category_list"]["categories"] if c["slug"] == "france")
