@@ -17,6 +17,7 @@ Usage :
     python collecte.py                          # toutes les communes
     python collecte.py --departements 35,44     # un sous-ensemble (code postal)
     python collecte.py --limite 200
+    python collecte.py --echantillon 500 --seed 42   # tirage aleatoire + 20 grandes villes
 Sortie par defaut : data/lac/bronze/avis/villes_en_france/fiches.jsonl
 """
 
@@ -30,7 +31,7 @@ from pathlib import Path
 
 import requests
 
-from explore import SITEMAP_URL, USER_AGENT, charger_sitemap, session
+from explore import BASE, GRANDES_VILLES, SITEMAP_URL, charger_sitemap, session
 from parser import parse_commune
 
 RACINE = Path(__file__).resolve().parents[2]
@@ -63,11 +64,18 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--departements", help="prefixes de code postal separes par des virgules (ex. 35,44,2A)")
     p.add_argument("--limite", type=int, help="nombre max de fiches a collecter dans ce lancement")
+    p.add_argument("--echantillon", type=int,
+                   help="tirage aleatoire de N fiches (reproductible avec --seed) + les 20 plus grandes villes")
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--out", type=Path, default=SORTIE_DEFAUT)
     args = p.parse_args()
 
     s = session()
     urls = filtrer(charger_sitemap(s), set(args.departements.split(",")) if args.departements else None)
+    if args.echantillon:
+        grandes = [f"{BASE}{g}.html" for g in GRANDES_VILLES]
+        reste = sorted(set(urls) - set(grandes))
+        urls = grandes + random.Random(args.seed).sample(reste, min(args.echantillon, len(reste)))
     faites = deja_collectees(args.out)
     a_faire = [u for u in urls if u not in faites][: args.limite]
     print(f"{SITEMAP_URL} : {len(urls)} fiches retenues, {len(faites)} deja collectees, {len(a_faire)} a faire")
