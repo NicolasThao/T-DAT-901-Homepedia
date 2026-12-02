@@ -14,7 +14,10 @@ Le champ nlp vient de argent/avis_nlp (pipelines/avis/nlp.py : langue, sentiment
 Rejouable : remplacement par _id (upsert) ; les avis d'un lot précédent absents du lot chargé sont supprimés
 (la couche argent est toujours complète). Les index sont recréés sans effet s'ils existent.
 
-Usage : python db/load_avis.py [--lac data/lac]
+Garde-fou : une source présente dans Mongo mais absente du lot fait refuser le chargement (sinon ses avis seraient
+supprimés) ; --accepter-sources-absentes quand le retrait est voulu.
+
+Usage : python db/load_avis.py [--lac data/lac] [--accepter-sources-absentes]
 """
 
 import argparse
@@ -67,6 +70,8 @@ def propre(v):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--lac", default=str(LAC_DEFAUT))
+    p.add_argument("--accepter-sources-absentes", action="store_true",
+                   help="autorise la suppression des avis d'une source présente dans Mongo mais absente du lot")
     args = p.parse_args()
 
     df = pd.read_parquet(f"{args.lac}/argent/avis")
@@ -83,6 +88,12 @@ def main():
     documents = [{k: propre(v) for k, v in rec.items()} | {"nlp": nlp.get(rec["_id"])}
                  for rec in df.to_dict("records")]
     collection = mongo()[COLLECTION]
+    # Une source déjà chargée qui manque au lot : collecte perdue ou étape argent incomplète. Le chargement
+    # supprimerait tous ses avis ; refusé sauf demande explicite.
+    absentes = sorted(set(collection.distinct("source")) - set(df["source"]))
+    if absentes and not args.accepter_sources_absentes:
+        raise SystemExit(f"sources {absentes} présentes dans Mongo mais absentes du lot {lots[0]} : chargement refusé "
+                         "(relancer bronze_vers_argent.py, ou --accepter-sources-absentes si c'est voulu)")
     for i in range(0, len(documents), PAQUET):
         collection.bulk_write([pymongo.ReplaceOne({"_id": d["_id"]}, d, upsert=True)
                                for d in documents[i:i + PAQUET]], ordered=False)
@@ -99,7 +110,7 @@ def main():
                                           vides=("texte_vide", "sum"), doublons=("doublon", "sum"))
     print(f"Mongo : {len(documents)} avis dans {COLLECTION} (lot {lots[0]}), {supprimes} anciens supprimés")
     print(par_source.to_string())
-    charger_notes(args.lac)
+    charger_notes(args.lac, lots[0])
     charger_indicateurs(args.lac)
 
 
@@ -149,8 +160,24 @@ def lire_nlp(lac) -> dict:
             for r in n.to_dict("records")}
 
 
-def charger_notes(lac):
-    n = pd.read_parquet(f"{lac}/argent/notes_communes")
+def charger_notes(lac, lot_avis):
+    dossier = Path(lac) / "argent" / "notes_communes"
+    if not dossier.exists() or not any(dossier.glob("*.parquet")):
+        print("argent/notes_communes absent (villes-en-france pas collecté) : notes_habitants inchangée")
+        return
+    n = pd.read_parquet(dossier)
+    lots = set(n["_batch_id"].unique())
+    if lots != {lot_avis}:
+        # bronze_vers_argent.py n'écrit notes_communes que si villes-en-france est présent : un ancien lot peut rester
+        print(f"argent/notes_communes porte sur le lot {sorted(lots)}, pas sur {lot_avis} : notes_habitants inchangée")
+        return
+    # Fiche sans code INSEE (page non reconnue) : pas de clé possible. Deux fiches pour une même commune (deux URL) :
+    # celle qui a le plus d'avis. Sinon la contrainte NOT NULL ou la clé primaire annule tout le chargement.
+    sans_code = int(n["code_insee"].isna().sum())
+    n = (n.dropna(subset=["code_insee"]).assign(nb_avis=lambda d: d["nb_avis"].fillna(0))
+         .sort_values(["nb_avis", "date_collecte"]).drop_duplicates("code_insee", keep="last"))
+    if sans_code:
+        print(f"notes_communes : {sans_code} fiches sans code INSEE écartées")
     lignes = [
         ("commune", r["code_insee"], "villes-en-france", propre(r["note_globale"]), int(r["nb_avis"]), 1,
          *[propre(r[f"note_{c}"]) for c in CRITERES],

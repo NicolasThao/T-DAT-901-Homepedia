@@ -38,6 +38,7 @@ SORTIE_DEFAUT = RACINE / "data/lac/bronze/avis/reddit"
 PAUSE_S = 1.0
 DEBUT_REDDIT = 1104537600  # 2005-01-01 (l API refuse after=0)
 FENETRE_JOURS = 90
+LIMITE_PAGE = 100  # maximum de l'API par requete
 PAUSES_ESSAIS = [1, 10, 30, 60, 120]  # secondes avant chaque essai
 MAX_ERREURS_CONSECUTIVES = 5
 CHAMPS_POST = "id,subreddit,created_utc,title,selftext,author,score,num_comments,link_flair_text"  # URL : reddit.com/r/<sub>/comments/<id>
@@ -104,18 +105,32 @@ def etat_posts(fichier: Path) -> tuple[dict[str, int], list[dict]]:
     return dernier, posts
 
 
-def collecter_posts(cli: Client, sub: str, apres: int, out, batch_id: str) -> tuple[int, bool]:
+def collecter_posts(cli: Client, sub: str, apres: int, out, batch_id: str,
+                    deja_vus: set[str] = frozenset()) -> tuple[int, bool]:
     """(posts ajoutes, complet). Fenetres de FENETRE_JOURS jusqu'a maintenant ; 100 posts max par requete."""
     n, maintenant = 0, int(time.time())
+    vus = set(deja_vus)
     while apres < maintenant:
         avant = min(apres + FENETRE_JOURS * 86400, maintenant)
-        j = cli.json("posts/search", {"subreddit": sub, "limit": 100, "sort": "asc", "after": apres,
+        j = cli.json("posts/search", {"subreddit": sub, "limit": LIMITE_PAGE, "sort": "asc", "after": apres,
                                       "before": avant, "fields": CHAMPS_POST})
         if j is None:
             return n, False
-        posts = j.get("data") or []
+        page = j.get("data") or []
+        if len(page) < LIMITE_PAGE:
+            suivant = avant  # fenetre epuisee : la suivante
+        else:
+            # Page pleine : on repart une seconde avant le dernier post, pour ne pas perdre les posts de la meme
+            # seconde que after soit inclusif ou exclusif ; les doublons sont ecartes par id. Si la page n'apporte
+            # rien de nouveau (plus de LIMITE_PAGE posts dans la meme seconde), on avance quand meme.
+            dernier = max(p["created_utc"] for p in page)
+            suivant = dernier - 1 if dernier - 1 > apres else dernier + 1
+        posts = [p for p in page if p["id"] not in vus]
+        vus.update(p["id"] for p in page)
+        if not posts and len(page) == LIMITE_PAGE:
+            suivant = max(suivant, max(p["created_utc"] for p in page) + 1)
+        apres = suivant
         if not posts:
-            apres = avant  # fenetre vide : la suivante
             continue
         for p in posts:
             niveau, code = SUBREDDITS[sub]
@@ -124,7 +139,6 @@ def collecter_posts(cli: Client, sub: str, apres: int, out, batch_id: str) -> tu
             out.write(json.dumps(p, ensure_ascii=False) + "\n")
         out.flush()
         n += len(posts)
-        apres = max(p["created_utc"] for p in posts)
         if n % 2000 < 100:
             print(f"  {sub} : {n} posts (jusqu'au {datetime.fromtimestamp(apres, timezone.utc):%Y-%m-%d})")
     return n, True
@@ -162,11 +176,16 @@ def main() -> None:
     cli = Client()
     batch_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
-    dernier, _ = etat_posts(f_posts)
+    dernier, anciens = etat_posts(f_posts)
+    # Reprise : on repart de la date du dernier post collecte, en ecartant ceux deja ecrits
+    ids_par_sub = {}
+    for p in anciens:
+        ids_par_sub.setdefault(p["subreddit_demande"], set()).add(p["id"])
     incomplets = []
     with f_posts.open("a", encoding="utf-8") as out:
         for sub in subs:
-            n, complet = collecter_posts(cli, sub, dernier.get(sub, DEBUT_REDDIT), out, batch_id)
+            n, complet = collecter_posts(cli, sub, dernier.get(sub, DEBUT_REDDIT) - 1, out, batch_id,
+                                         ids_par_sub.get(sub, set()))
             print(f"{sub} : {n} nouveaux posts" + ("" if complet else "  INCOMPLET (relancer pour reprendre)"))
             incomplets += [] if complet else [sub]
     if incomplets:

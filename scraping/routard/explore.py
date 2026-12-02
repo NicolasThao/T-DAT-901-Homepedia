@@ -76,6 +76,9 @@ NOMS_AMBIGUS = {
     "bretagne", "normandie", "provence", "corse", "alsace", "lorraine", "bourgogne", "auvergne",
     "savoie", "vendee", "france", "paris plage", "le parc", "la plage", "le port", "la montagne",
     "le lac", "la foret", "la gare", "le bourg", "le quartier", "landes", "les landes", "centre", "sud", "nord", "est", "ouest",
+    # mots courants qui sont aussi des communes (Ville 60, Montagne 33, Campagne 24, Sens 89...)
+    "ville", "villes", "montagne", "campagne", "plage", "port", "bois", "cours", "sens", "aime", "plan", "faux",
+    "mars", "avril", "juillet", "vivre", "loue", "louer", "bonne", "belle", "calme", "prix", "pres", "lieu",
 }
 
 
@@ -113,8 +116,15 @@ def index_communes() -> dict[str, tuple[str, str]]:
     return index
 
 
+def sans_accents_meme_longueur(s: str) -> str:
+    """Comme sans_accents, casse gardée et un caractère pour un : les positions restent celles du titre."""
+    return "".join(" " if c in "-'’" else unicodedata.normalize("NFD", c)[0] for c in s)
+
+
 def commune_du_titre(titre: str, index: dict, re_noms: re.Pattern) -> tuple[str, str] | None:
-    noms = re_noms.findall(sans_accents(titre))
+    """Commune la plus longue citée dans le titre, écrite avec une majuscule (« Quelle ville » n'est pas Ville)."""
+    norm = sans_accents_meme_longueur(titre)
+    noms = [m.group(1) for m in re_noms.finditer(norm.lower()) if norm[m.start()].isupper()]
     if not noms:
         return None
     return index[max(noms, key=len)]  # "aix-en-provence" plutot que "aix"

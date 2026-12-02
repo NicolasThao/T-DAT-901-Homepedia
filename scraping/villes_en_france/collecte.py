@@ -49,14 +49,21 @@ def deja_collectees(sortie: Path) -> set[str]:
         return {json.loads(l)["url"] for l in f if l.strip()}
 
 
+# Corse : codes postaux en 20 ; 200xx-201xx pour la Corse-du-Sud, 202xx-206xx pour la Haute-Corse
+PREFIXES_CORSE = {"2A": ("200", "201"), "2B": ("202", "203", "204", "205", "206")}
+
+
 def filtrer(urls: list[str], departements: set[str] | None) -> list[str]:
     if not departements:
         return urls
+    prefixes = tuple(p for d in departements for p in PREFIXES_CORSE.get(d.upper(), (d,)))
     garder = []
     for u in urls:
         m = RE_CP.search(u)
-        if m and any(m.group(1).startswith(d) for d in departements):
+        if m and m.group(1).startswith(prefixes):
             garder.append(u)
+    if not garder:
+        raise SystemExit(f"aucune fiche pour --departements {sorted(departements)} (prefixes {prefixes})")
     return garder
 
 
