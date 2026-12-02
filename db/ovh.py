@@ -2,6 +2,7 @@
 Passerelle entre le poste local et le lac du pipeline prix (bucket OVHcloud Data Platform, ou data/lac en local).
 
   python db/ovh.py envoyer     bronze : fichiers DVF (db/data/dvf) + référentiel des communes (exporté de la base)
+                               --sans-dvf : référentiel seul (suffit au domaine avis, cf. pipelines/avis/)
   python db/ovh.py recuperer   or : indicateurs du dernier lot validé -> table indicateurs_prix (l'app lit la base)
   python db/ovh.py etat        contenu du lac par couche
   Option --local : le lac est le dossier data/lac (mêmes chemins que le bucket), pour tester sans OVHcloud.
@@ -89,7 +90,7 @@ class LacOVH:
         return self.s3.get_object(Bucket=self.bucket, Key=cle)["Body"].read()
 
 
-def envoyer(lac):
+def envoyer(lac, avec_dvf=True):
     export = DB_DIR / "data" / "referentiel_communes.csv"
     export.parent.mkdir(parents=True, exist_ok=True)
     with postgres() as conn, open(export, "w", newline="", encoding="utf-8") as f:
@@ -97,7 +98,8 @@ def envoyer(lac):
         w.writerow(["code_insee", "code_departement", "code_region"])
         w.writerows(conn.execute(REFERENTIEL))
     fichiers = [(export, "bronze/referentiel/communes.csv")]
-    fichiers += [(DOSSIER_DVF / f"{a}.csv.gz", f"bronze/dvf/{a}.csv.gz") for a in ANNEES]
+    if avec_dvf:
+        fichiers += [(DOSSIER_DVF / f"{a}.csv.gz", f"bronze/dvf/{a}.csv.gz") for a in ANNEES]
     for fichier, cle in fichiers:
         if not fichier.exists():
             raise SystemExit(f"{fichier} absent : lancer d'abord python db/telecharger_dvf.py")
@@ -156,10 +158,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("commande", choices=["envoyer", "recuperer", "etat"])
     p.add_argument("--local", action="store_true", help="lac = data/lac au lieu du bucket OVHcloud")
+    p.add_argument("--sans-dvf", action="store_true", help="envoyer : référentiel des communes seulement")
     args = p.parse_args()
     lac = LacLocal() if args.local else LacOVH()
     if args.commande == "envoyer":
-        envoyer(lac)
+        envoyer(lac, avec_dvf=not args.sans_dvf)
     elif args.commande == "recuperer":
         recuperer(lac, SOURCE["local" if args.local else "ovh"])
     else:

@@ -229,8 +229,19 @@ Prix/m² médian des appartements, ventes DVF face aux annonces Orpi, par commun
 
 Sources retenues et volumes : `docs/point_equipe.md`, section « Sources d'avis retenues ». Chaque source a son
 collecteur, qui écrit la couche **bronze** sans transformation (un fichier JSONL par source) ; l'étape argent
-normalise tout dans **un seul format**, chargé dans la collection `avis`. Ni l'étape argent ni le chargement ne
-sont encore écrits.
+normalise tout dans **un seul format** (`pipelines/avis/bronze_vers_argent.py`, Spark), chargé dans la collection
+`avis` par `db/load_avis.py`.
+
+```powershell
+.venv\Scripts\python db\ovh.py envoyer --local --sans-dvf          # référentiel des communes dans data/lac
+$img = "spark:4.0.1-scala2.13-java17-python3-ubuntu"
+docker run --rm -v ${PWD}:/work -w /work $img /opt/spark/bin/spark-submit pipelines/avis/bronze_vers_argent.py
+.venv\Scripts\python db\load_avis.py
+```
+
+Premier lot (02/12/2026, Routard complet + échantillon de 520 fiches villes-en-france) : **8 385 avis** (Routard
+7 833, villes-en-france 552) ; 5 049 rattachés à une commune, 3 094 à une région seulement, 242 non rattachés
+(sous-catégorie « Alpes », à cheval sur deux régions) ; 14 vides, 63 doublons.
 
 | Source | Collecteur | Bronze (`data/lac/bronze/avis/…`) | Une ligne bronze = |
 |---|---|---|---|
@@ -260,13 +271,15 @@ sont encore écrits.
 | `_source`, `_batch_id`, `_date_ingestion` | | colonnes techniques, comme le domaine prix |
 
 Les **notes agrégées par commune** (note globale, notes par critère, nombre d'avis de villes-en-france) ne sont pas
-des avis : elles iront dans une table PostgreSQL au grain `(niveau_geo, code_geo, source)`, à côté de
-`indicateurs_prix`.
+des avis : l'étape argent les écrit dans `argent/notes_communes/` ; elles iront dans une table PostgreSQL au grain
+`(niveau_geo, code_geo, source)`, à côté de `indicateurs_prix` (chargement pas encore écrit). Deux fiches
+(Saint-Martin 97127, 97155) ont un code absent du référentiel geo.api : conservées, sans région.
 
-Index prévus : `code_insee`, `(code_region, source)`, `date_publication`, texte sur `texte` + `points_positifs` +
+Index : `code_insee`, `(code_region, source)`, `date_publication`, texte sur `texte` + `points_positifs` +
 `points_negatifs` (langue française).
 
-Règles de standardisation prévues :
+Règles de standardisation (appliquées par l'étape argent) :
 - pas de pseudonyme ni de contenu de profil stocké (seulement le hash) ;
 - un message vide après retrait des citations est marqué, pas supprimé (même principe que les ventes douteuses) ;
-- doublons inter-sources (même texte, à la normalisation des espaces près) : marqués, le plus ancien est gardé.
+- doublons (même texte normalisé d'au moins 50 caractères, toutes sources) : marqués `doublon`, le plus ancien ne l'est pas ;
+- message Routard sans commune dans le titre : région de la sous-catégorie, sinon `niveau_geo` NULL (conservé).
