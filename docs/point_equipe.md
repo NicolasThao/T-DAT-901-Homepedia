@@ -50,7 +50,7 @@ conventions** du projet. Ce qui en vient, et où c'est dans le code :
 - orchestrateur = workflows de Data Platform au lieu d'Airflow/Prefect (inclus dans la plateforme, rien à héberger) ;
 - volet texte : les annonces Orpi sont en place ; la source d'avis (sentiment) arrive au palier 2.
 
-Sources de l'« étape 1 » de la TODO : DVF ✔, contours ✔ (geo.api), revenus INSEE ✘ (palier 3), avis textuels ✘ (palier 2).
+Sources de l'« étape 1 » de la TODO : DVF ✔, contours ✔ (geo.api), revenus INSEE ✔ (03/12), avis textuels ✔ (02/12).
 
 ## 4. Ce qui reste
 
@@ -63,7 +63,7 @@ Reste à faire côté data :
 | # | Quoi | Piste | Domaine |
 |---|---|---|---|
 | 1 | ~~Trouver une source de commentaires / avis par zone géographique~~ **choisi** (voir ci-dessous) | 4 sources retenues | texte |
-| 2 | Récupérer les données socio-éco INSEE | revenus (Filosofi), population (recensement), chômage, etc. ; jointure par `code_insee` | socio-éco |
+| 2 | ~~Récupérer les données socio-éco INSEE~~ **fait le 03/12** (voir ci-dessous) | API Melodi : Filosofi, recensement, BPE | socio-éco |
 | 3 | Écrire les fetch (ingestion bronze) de ces sources | un script par source dans `pipelines/<domaine>/`, sur le modèle de `pipelines/prix/` | texte, socio-éco |
 | 4 | Choisir les métriques parmi celles présentées par Nicolas et les calculer | couche or + contrôles PASS/FAIL, puis chargement PostgreSQL | tous |
 
@@ -94,6 +94,24 @@ zone et ne pas calculer de score sous un seuil.
 
 Méthodologie de collecte à documenter (sujet : sourcing à justifier) : User-Agent nommant le projet, ≥ 1 s entre
 requêtes, cache local, aucune page interdite par `robots.txt`, arrêt immédiat en cas de blocage.
+
+### Données socio-éco INSEE (mise à jour du 3 décembre 2026)
+
+Source : **API Melodi de l'INSEE** (ouverte, sans clé), interrogée par territoire et dernière année (`scraping/insee/collecte.py`) :
+les fichiers complets (30 à 120 Mo par jeu, toutes années et tous zonages) se téléchargeaient à ~50 Ko/s.
+
+| Jeu | Millésime | Indicateurs retenus |
+|---|---|---|
+| Filosofi (`DS_FILOSOFI_CC`) | 2023 | niveau de vie médian (30 794 communes : secret statistique sous ~50 ménages), taux de pauvreté (communes > ~2 000 hab.) ; publiés directement aux niveaux département et région |
+| Recensement (`DS_RP_*_PRINC`) | 2023 | population, part des moins de 20 ans et des 65 ans ou plus, taux de chômage et d'activité (15-64 ans), part de propriétaires, de HLM, de logements vacants et de résidences secondaires, part de diplômés du supérieur et de sans-diplôme |
+| Équipements (`DS_BPE`) | 2025 | équipements pour 1 000 habitants : total, commerces, santé, enseignement |
+
+Pipeline `pipelines/socio_eco/` (bronze → argent → or → contrôles, même forme que prix et avis), chargé dans la table
+PostgreSQL `indicateurs_socio_eco` (commune, département, région) par `db/load_socio_eco.py` si les 22 contrôles passent.
+Règles : parts et taux NULL sous 200 habitants ; département et région = effectifs sommés des communes (taux NULL si
+moins de 99 % des communes ont des données) ; arrondissements de Paris, Lyon et Marseille exclus (pas des communes INSEE).
+Premier lot France entière : 34 875 communes, population 68,1 M, 22/22 contrôles PASS. Abandonné : rapport D9/D1
+(aucune commune publiée).
 
 ### Planning initial (19/11)
 
