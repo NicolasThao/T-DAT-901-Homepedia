@@ -8,7 +8,7 @@ name: ovh-sync
 
 on:
   push:
-    branches: [master, feat/ci-ovh-sync]  # TEMP test, a retirer avant merge
+    branches: [master]
     paths: ["actions/**", "pipelines/**", "ovh/**", ".github/workflows/ovh-sync.yml"]
   workflow_dispatch:
 
