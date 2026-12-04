@@ -67,8 +67,12 @@ PySpark (`dpe-workflows.md`). Le workflow `pipeline-avis` se lance après.
 | Langage | Python 3.11 ; requirement `requests==2.34.2` (la version installée par défaut est la 2.22) |
 | Timeout | `null` (permis pour une action Custom, `dpe-jobs-preferences.md`) ou 24 h ; un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
 | Exécution concurrente | désactivée (`concurrent_execution: false`, défaut) : deux exécutions écraseraient mutuellement leurs fichiers |
-| Variables | `REDDIT_SUBREDDITS` (ex. `Caen` ; défaut : tous), `REDDIT_POSTS_SEULEMENT` (`1` = sans commentaires), `REDDIT_MIN_COMMENTAIRES` (défaut 3), `HOMEPEDIA_BUCKET` (défaut `homepedia`), `REDDIT_DEPART_A_VIDE` (`1` seulement quand un des deux fichiers n'existe pas encore dans le bucket, puis retirer) |
+| Variables (sur le **workflow** `collecte-avis`, propre à chaque projet ; jamais sur l'action, dont la configuration est commitée dans Git et tirée par tous les projets) | `REDDIT_SUBREDDITS` (ex. `Caen` ; défaut : tous), `REDDIT_POSTS_SEULEMENT` (`1` = sans commentaires), `REDDIT_MIN_COMMENTAIRES` (défaut 3), `HOMEPEDIA_BUCKET` (défaut `homepedia`), `REDDIT_DEPART_A_VIDE` (`1` seulement quand un des deux fichiers n'existe pas encore dans le bucket, puis retirer) |
 | Lit → écrit | `bronze/avis/reddit/posts.jsonl` et `commentaires.jsonl` du bucket : téléchargés au départ (reprise), renvoyés toutes les 5 min et à la fin, même quand le job échoue |
+
+Création : l'action est créée une fois dans une console (dépôt de `collecte.py`, sans variable), puis **↑ push** :
+la CI vérifie que `actions/<action>/forepaas.json` reprend `scraping/reddit/collecte.py` à l'identique
+(`ovh/verif_actions.py`) et la tire dans tous les projets. Chacun crée ensuite son workflow `collecte-avis`.
 
 Le job échoue si la collecte est incomplète (subreddit INCOMPLET, arbre de commentaires en échec, 5 erreurs
 consécutives de l'API) ; ce qui est collecté reste dans le bucket et une relance reprend où il s'est arrêté. Il refuse
