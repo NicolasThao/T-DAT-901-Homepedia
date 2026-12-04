@@ -36,6 +36,7 @@ db/data/
 # Lac local du pipeline prix (copie des couches du bucket OVHcloud)
 data/lac/
 data/lac_echantillon/
+data/banc_sentiment/
 
 # Driver JDBC Postgres (téléchargé par jobs/indicateurs_prix.py)
 jobs/lib/
