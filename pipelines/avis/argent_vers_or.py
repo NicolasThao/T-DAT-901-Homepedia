@@ -52,7 +52,7 @@ def contexte(nom):
     """(spark, url) ; url("bronze/dvf/2022.csv.gz") donne l'adresse du fichier dans le lac.
 
     Paramètres lus par parametre() :
-    - HOMEPEDIA_URL_LAC défini (ex. s3a://homepedia) : adresse directe, session Spark existante ;
+    - HOMEPEDIA_URL_LAC défini (ex. s3a://project-<id>/homepedia) : adresse directe, session Spark existante ;
     - SDK OVHcloud présent (forepaas) : source Buckets HOMEPEDIA_SOURCE (défaut « homepedia ») ;
     - sinon, local : dossier HOMEPEDIA_LAC (défaut data/lac à la racine du dépôt).
     """
@@ -70,10 +70,17 @@ def contexte(nom):
     cn = connect(f"dwh/{parametre('HOMEPEDIA_SOURCE', 'homepedia')}/")
     bucket = parametre("HOMEPEDIA_BUCKET", "homepedia")
 
-    def url(chemin):
-        dossier, _, fichier = chemin.rpartition("/")
-        return cn.get_spark_url(dossier, fichier, bucket=bucket)
-    return cn.get_spark_session(), url
+    # get_spark_url (constaté au 1er run OVH, 2026-12-01) concatène ses deux premiers arguments sans « / » et peut
+    # renvoyer une liste, que DataFrameWriter.parquet refuse. On en tire une seule fois l'adresse de base du lac à
+    # partir d'un fichier connu du bronze, puis les chemins sont construits par concaténation.
+    repere = "bronze/referentiel/communes.csv"
+    adresse = cn.get_spark_url("", repere, bucket=bucket)
+    adresse = adresse[0] if isinstance(adresse, (list, tuple)) else adresse
+    if not str(adresse).endswith(repere):
+        raise RuntimeError(f"adresse inattendue renvoyée par get_spark_url : {adresse}")
+    base = str(adresse)[: -len(repere)]
+    journal(f"lac : {base}")
+    return cn.get_spark_session(), lambda chemin: base + chemin
 
 
 def journal(message):

@@ -81,6 +81,11 @@ aussi de démarrer si un fichier manque dans le bucket sans `REDDIT_DEPART_A_VID
 `REDDIT_DEPART_A_VIDE=1` (vérifie la sortie réseau et l'écriture dans le bucket). Une collecte locale peut servir
 de départ : déposer ses fichiers sous `bronze/avis/reddit/` du bucket avant le premier lancement.
 
+**Autres sources avis (Routard, villes-en-france, villesavivre).** Collectées sur le poste
+(`scraping/<source>/collecte.py`, sortie dans `data/lac/bronze/avis/`), puis envoyées au bucket par
+`.venv\Scripts\python db\ovh.py envoyer --avis`. Reddit n'est pas envoyé : le workflow `collecte-avis` l'écrit
+lui-même dans le bucket, un envoi depuis le poste l'écraserait.
+
 Sur le poste, ajouter à `db/.env` (jamais versionné) :
 
 ```
