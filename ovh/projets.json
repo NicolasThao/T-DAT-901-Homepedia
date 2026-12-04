@@ -4,5 +4,11 @@
     "secret": "HOMPE",
     "dp_url": "https://hompe.eu.dataplatform.ovh.net",
     "repo_id": "6b128323ac2d0bccc23b4524"
+  },
+  {
+    "nom": "nicolas",
+    "secret": "NICOLAS",
+    "dp_url": "https://t-dat-901-homepedia.eu.dataplatform.ovh.net",
+    "repo_id": "6afdc237f0c5bbaeb661084b"
   }
 ]
