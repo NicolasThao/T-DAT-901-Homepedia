@@ -156,6 +156,48 @@ CREATE TABLE IF NOT EXISTS indicateurs_avis (
     PRIMARY KEY (niveau_geo, code_geo)
 );
 
+-- Indicateurs socio-économiques (domaine socio-éco, 2026-12-03) : or/indicateurs_socio_eco de
+-- pipelines/socio_eco/argent_vers_or.py (INSEE : recensement 2023, Filosofi 2023, BPE 2025), chargé par
+-- db/load_socio_eco.py seulement si or/controles_socio_eco est entièrement PASS. Parts et taux entre 0 et 1, NULL
+-- pour une commune de moins de 200 habitants ; département / région : effectifs sommés des communes, parts et taux
+-- NULL si couverture < 0,99. niveau_vie_median (euros/an) et taux_pauvrete (%) : valeurs publiées par l'INSEE à
+-- chaque niveau, NULL sous secret statistique.
+CREATE TABLE IF NOT EXISTS indicateurs_socio_eco (
+    niveau_geo                  text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
+    code_geo                    varchar(5) NOT NULL,
+    nb_communes                 integer NOT NULL,
+    couverture                  double precision NOT NULL,
+    population                  double precision,
+    nb_actifs                   double precision,
+    nb_chomeurs                 double precision,
+    nb_residences_principales   double precision,
+    nb_logements                double precision,
+    nb_equipements              double precision,
+    part_moins_20               double precision,
+    part_65_plus                double precision,
+    taux_chomage                double precision,
+    taux_activite               double precision,
+    part_proprietaires          double precision,
+    part_hlm                    double precision,
+    part_vacants                double precision,
+    part_res_secondaires        double precision,
+    part_diplome_sup            double precision,
+    part_sans_diplome           double precision,
+    equip_1000hab               double precision,
+    equip_commerces_1000hab     double precision,
+    equip_sante_1000hab         double precision,
+    equip_enseignement_1000hab  double precision,
+    niveau_vie_median           double precision,
+    taux_pauvrete               double precision,
+    annee_recensement           integer,
+    annee_filosofi              integer,
+    annee_bpe                   integer,
+    _source                     text NOT NULL,
+    _date_ingestion             timestamptz NOT NULL,
+    _batch_id                   text NOT NULL,
+    PRIMARY KEY (niveau_geo, code_geo)
+);
+
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque
