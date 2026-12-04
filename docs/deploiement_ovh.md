@@ -65,7 +65,7 @@ PySpark (`dpe-workflows.md`). Le workflow `pipeline-avis` se lance après.
 |---|---|
 | Fichier | `scraping/reddit/collecte.py`, fonction `customfunc` |
 | Langage | Python 3.11 ; requirement `requests==2.34.2` (la version installée par défaut est la 2.22) |
-| Timeout | `null` (permis pour une action Custom, `dpe-jobs-preferences.md`) ou 24 h ; un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
+| Timeout | 24 h, dans `params.timeout` de `actions/avis_collecte_reddit/forepaas.json` : c'est le délai de l'**action** qui s'applique, celui du workflow ne le prolonge pas (run du 2026-12-04 arrêté par `Flow timed out after 7200s` alors que le workflow était à 24 h). Un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
 | Exécution concurrente | désactivée (`concurrent_execution: false`, défaut) : deux exécutions écraseraient mutuellement leurs fichiers |
 | Variables (sur le **workflow** `collecte-avis`, propre à chaque projet ; jamais sur l'action, dont la configuration est commitée dans Git et tirée par tous les projets) | `REDDIT_SUBREDDITS` (ex. `Caen` ; défaut : tous), `REDDIT_POSTS_SEULEMENT` (`1` = sans commentaires), `REDDIT_MIN_COMMENTAIRES` (défaut 3), `HOMEPEDIA_BUCKET` (défaut `homepedia`), `REDDIT_DEPART_A_VIDE` (`1` seulement quand un des deux fichiers n'existe pas encore dans le bucket, puis retirer) |
 | Lit → écrit | `bronze/avis/reddit/posts.jsonl` et `commentaires.jsonl` du bucket : téléchargés au départ (reprise), renvoyés toutes les 5 min et à la fin, même quand le job échoue |
