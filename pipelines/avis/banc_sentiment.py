@@ -6,8 +6,10 @@ mesure comme nlp.py (mêmes fonctions) : Spearman entre la note du modèle et ce
 On relève aussi le coût et la durée. Référence : distilcamembert (nlp.py), Spearman 0,756 sur le corpus de Lorentin.
 
 Avis retenus : notés, non vides, non doublons, en français (nlp.langue), comme ceux que nlp.py note.
-Reprise : chaque réponse est ajoutée à <sortie>/<modèle>.jsonl ; une relance ne renvoie que les avis sans réponse
-valide. Résultats : <sortie>/resultats.json et tableau dans la console.
+Reprise : chaque réponse est ajoutée à <sortie>/<modèle>-<configuration>.jsonl, où <configuration> est une empreinte
+de la consigne, du format et des paramètres du modèle. Changer l'un d'eux repart donc d'un fichier neuf. Une relance
+ne renvoie que les avis sans réponse valide. Résultats : <sortie>/resultats.json (fusionné par modèle) et tableau
+dans la console. Le coût compte toutes les réponses facturées, y compris celles d'un lancement précédent.
 
 Clé : OVH_AI_ENDPOINTS_KEY dans db/.env (jamais versionné) ou dans l'environnement. Sans clé, --anonyme envoie une
 requête toutes les 31 s (limite anonyme : 2 par minute), pour un essai sur quelques avis.
@@ -20,6 +22,7 @@ requête toutes les 31 s (limite anonyme : 2 par minute), pour un essai sur quel
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 import threading
@@ -44,6 +47,7 @@ MODELES = {
     "gpt-oss-20b": {"prix": (0.04, 0.15), "params": {"reasoning_effort": "low"}},
     "Qwen3.5-9B": {"prix": (0.10, 0.15), "params": {"chat_template_kwargs": {"enable_thinking": False}}},
 }
+TEMPERATURE = 0
 CONSIGNE = (
     "Tu lis l'avis d'un habitant sur sa commune ou son quartier. Donne la note de 1 à 5 que l'auteur attribuerait "
     "à son lieu de vie d'après ce texte : 1 = très négatif, 2 = plutôt négatif, 3 = mitigé, 4 = plutôt positif, "
@@ -53,6 +57,11 @@ FORMAT = {"type": "json_schema", "json_schema": {"name": "note", "strict": True,
     "type": "object", "properties": {"note": {"type": "integer", "minimum": 1, "maximum": 5}},
     "required": ["note"], "additionalProperties": False}}}
 ESSAIS = 6
+REFUS_CLE = ("HTTP 401", "HTTP 403")
+
+
+class CleRefusee(Exception):
+    pass
 
 
 def cle_api():
@@ -60,9 +69,15 @@ def cle_api():
     fichier = RACINE / "db" / ".env"
     if not cle and fichier.exists():
         for ligne in fichier.read_text(encoding="utf-8").splitlines():
+            ligne = ligne.strip().removeprefix("export ").strip()
             if ligne.startswith("OVH_AI_ENDPOINTS_KEY="):
-                cle = ligne.split("=", 1)[1].strip()
+                cle = ligne.split("=", 1)[1].strip().strip("\"'")
     return cle or None
+
+
+def fichier_reponses(sortie: Path, modele: str) -> Path:
+    config = json.dumps([CONSIGNE, FORMAT, TEMPERATURE, MODELES[modele]["params"]], sort_keys=True)
+    return sortie / f"{modele}-{hashlib.sha256(config.encode('utf-8')).hexdigest()[:8]}.jsonl"
 
 
 def avis_notes(lac: Path, max_caracteres: int) -> pd.DataFrame:
@@ -72,20 +87,40 @@ def avis_notes(lac: Path, max_caracteres: int) -> pd.DataFrame:
     a["texte_complet"] = texte_complet(a)
     a = a[a["texte_complet"].map(langue) == "fr"].copy()
     a["texte_envoye"] = a["texte_complet"].str.slice(0, max_caracteres)
-    a["empreinte"] = a["texte_envoye"].map(lambda t: hashlib.sha256(f"{CONSIGNE}\n{t}".encode("utf-8")).hexdigest())
+    a["empreinte"] = a["texte_envoye"].map(lambda t: hashlib.sha256(t.encode("utf-8")).hexdigest())
     return a[["_id", "source", "note", "texte_envoye", "empreinte"]].reset_index(drop=True)
 
 
-def deja_notes(fichier: Path) -> set:
+def lire_reponses(fichier: Path) -> pd.DataFrame:
+    colonnes = ["_id", "empreinte", "note_llm", "erreur", "duree_s", "prompt_tokens", "completion_tokens",
+                "reasoning_tokens"]
     if not fichier.exists():
-        return set()
-    lignes = [json.loads(l) for l in fichier.read_text(encoding="utf-8").splitlines() if l.strip()]
-    return {(r["_id"], r["empreinte"]) for r in lignes if r.get("note_llm") is not None}
+        return pd.DataFrame(columns=colonnes)
+    rep = pd.DataFrame([json.loads(l) for l in fichier.read_text(encoding="utf-8").splitlines() if l.strip()])
+    for col in colonnes:  # absentes quand aucun appel n'a abouti, par exemple
+        if col not in rep:
+            rep[col] = None
+    return rep
+
+
+def deja_notes(fichier: Path) -> set:
+    rep = lire_reponses(fichier)
+    rep = rep[rep["note_llm"].notna()]
+    return set(zip(rep["_id"], rep["empreinte"]))
+
+
+def lire_note(brut: str):
+    """La note si la réponse est un JSON {"note": entier de 1 à 5}, sinon None (3.9 ou true ne sont pas arrondis)."""
+    try:
+        note = json.loads(brut)["note"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return note if isinstance(note, int) and not isinstance(note, bool) and 1 <= note <= 5 else None
 
 
 def noter(session, modele: str, texte: str, cle: str | None) -> dict:
-    """Un appel ; nouvel essai sur 429, 5xx et erreur réseau (attente doublée à chaque fois)."""
-    corps = {"model": modele, "temperature": 0, "response_format": FORMAT, **MODELES[modele]["params"],
+    """Un appel ; nouvel essai sur 429, 5xx, erreur réseau ou réponse 200 mal formée (attente doublée à chaque fois)."""
+    corps = {"model": modele, "temperature": TEMPERATURE, "response_format": FORMAT, **MODELES[modele]["params"],
              "messages": [{"role": "system", "content": CONSIGNE}, {"role": "user", "content": texte}]}
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
     attente, erreur = 5, None
@@ -103,17 +138,15 @@ def noter(session, modele: str, texte: str, cle: str | None) -> dict:
                 u = j.get("usage") or {}
                 res = {"brut": brut, "duree_s": round(time.time() - t0, 2),
                        "prompt_tokens": u.get("prompt_tokens", 0), "completion_tokens": u.get("completion_tokens", 0),
-                       "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)}
-                try:
-                    note = int(json.loads(brut)["note"])
-                    res["note_llm"] = note if 1 <= note <= 5 else None
-                except (ValueError, KeyError, TypeError):
-                    res["note_llm"] = None
+                       "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens", 0),
+                       "note_llm": lire_note(brut)}
                 if res["note_llm"] is None:
                     res["erreur"] = "réponse illisible"
                 return res
         except requests.RequestException as e:
             erreur = type(e).__name__
+        except (ValueError, KeyError, IndexError, TypeError) as e:  # 200 sans « choices » exploitable
+            erreur = f"réponse mal formée ({type(e).__name__})"
         time.sleep(attente)
         attente *= 2
     return {"erreur": f"{erreur} après {ESSAIS} essais"}
@@ -121,15 +154,20 @@ def noter(session, modele: str, texte: str, cle: str | None) -> dict:
 
 def executer_modele(modele: str, avis: pd.DataFrame, sortie: Path, cle: str | None, paralleles: int,
                     anonyme: bool) -> None:
-    fichier = sortie / f"{modele}.jsonl"
+    fichier = fichier_reponses(sortie, modele)
     faits = deja_notes(fichier)
     a_faire = avis[[(i, e) not in faits for i, e in zip(avis["_id"], avis["empreinte"])]]
-    print(f"{modele} : {len(avis)} avis, {len(avis) - len(a_faire)} déjà notés, {len(a_faire)} à faire", flush=True)
-    verrou, compte = threading.Lock(), [0]
+    print(f"{modele} ({fichier.name}) : {len(avis)} avis, {len(avis) - len(a_faire)} déjà notés, "
+          f"{len(a_faire)} à faire", flush=True)
+    verrou, compte, refus = threading.Lock(), [0], threading.Event()
     session = requests.Session()
 
     def un(ligne):
+        if refus.is_set():
+            return
         res = {"_id": ligne["_id"], "empreinte": ligne["empreinte"], **noter(session, modele, ligne["texte_envoye"], cle)}
+        if str(res.get("erreur", "")).startswith(REFUS_CLE):
+            refus.set()
         with verrou:
             with fichier.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
@@ -146,33 +184,40 @@ def executer_modele(modele: str, avis: pd.DataFrame, sortie: Path, cle: str | No
     else:
         with ThreadPoolExecutor(paralleles) as ex:
             list(ex.map(un, lignes))
+    if refus.is_set():
+        raise CleRefusee(f"{modele} : clé refusée (401/403), arrêt ; vérifier OVH_AI_ENDPOINTS_KEY")
+
+
+def sans_nan(x):
+    """NaN (Spearman indéfini : un seul avis, notes toutes égales) -> None, pour un JSON valide."""
+    if isinstance(x, dict):
+        return {k: sans_nan(v) for k, v in x.items()}
+    return None if isinstance(x, float) and math.isnan(x) else x
 
 
 def bilan(modele: str, avis: pd.DataFrame, sortie: Path) -> dict:
-    fichier = sortie / f"{modele}.jsonl"
-    rep = pd.DataFrame([json.loads(l) for l in fichier.read_text(encoding="utf-8").splitlines() if l.strip()]) \
-        if fichier.exists() else pd.DataFrame(columns=["_id", "empreinte", "note_llm"])
-    # Colonnes absentes quand aucun appel n'a abouti (que des erreurs)
-    for col in ("note_llm", "duree_s", "prompt_tokens", "completion_tokens", "reasoning_tokens"):
-        if col not in rep:
-            rep[col] = None
-    # Dernière réponse par avis (une relance peut avoir réussi après un échec)
-    rep = rep.drop_duplicates(["_id", "empreinte"], keep="last")
-    v = avis.merge(rep, on=["_id", "empreinte"], how="left")
-    ok = v.dropna(subset=["note_llm"]).copy()
+    toutes = lire_reponses(fichier_reponses(sortie, modele))
+    # Coût : toutes les réponses facturées de ces avis, y compris illisibles ou d'un lancement précédent
+    facturees = toutes[toutes["_id"].isin(avis["_id"])]
+    jetons = {c: int(pd.to_numeric(facturees[c]).fillna(0).sum())
+              for c in ("prompt_tokens", "completion_tokens", "reasoning_tokens")}
+    # Mesure : dernière réponse par avis (une relance peut avoir réussi après un échec)
+    rep = toutes.drop_duplicates(["_id", "empreinte"], keep="last")
+    v = avis.merge(rep, on=["_id", "empreinte"], how="left", indicator=True)
+    repondus = v[v["_merge"] == "both"]
+    ok = repondus.dropna(subset=["note_llm"]).copy()
     ok["sentiment_note"] = ok["note_llm"].astype(float)
     ok["sentiment"] = ok["note_llm"].map(lambda n: "negatif" if n <= 2 else "neutre" if n == 3 else "positif")
     prix_e, prix_s = MODELES[modele]["prix"]
-    jetons_e = int(pd.to_numeric(v["prompt_tokens"]).fillna(0).sum())
-    jetons_s = int(pd.to_numeric(v["completion_tokens"]).fillna(0).sum())
-    res = {"modele": modele, "avis": int(len(avis)), "notes": int(len(ok)), "echecs": int(len(v) - len(ok)),
-           "jetons_entree": jetons_e, "jetons_sortie": jetons_s,
-           "jetons_reflexion": int(pd.to_numeric(v["reasoning_tokens"]).fillna(0).sum()),
-           "cout_eur": round((jetons_e * prix_e + jetons_s * prix_s) / 1e6, 4),
-           "duree_mediane_s": float(ok["duree_s"].median()) if len(ok) else None}
+    res = {"modele": modele, "configuration": fichier_reponses(sortie, modele).stem, "avis": int(len(avis)),
+           "notes": int(len(ok)), "echecs": int(len(repondus) - len(ok)), "non_traites": int(len(v) - len(repondus)),
+           "jetons_entree": jetons["prompt_tokens"], "jetons_sortie": jetons["completion_tokens"],
+           "jetons_reflexion": jetons["reasoning_tokens"],
+           "cout_eur": round((jetons["prompt_tokens"] * prix_e + jetons["completion_tokens"] * prix_s) / 1e6, 4),
+           "duree_mediane_s": float(pd.to_numeric(ok["duree_s"]).median()) if len(ok) else None}
     if len(ok) >= 2:
         res |= valider_notes(ok)
-    return res
+    return sans_nan(res)
 
 
 def main() -> None:
@@ -200,15 +245,21 @@ def main() -> None:
     print(f"{len(avis)} avis notés en français : {avis['source'].value_counts().to_dict()}")
     args.sortie.mkdir(parents=True, exist_ok=True)
 
-    resultats = []
+    fichier_res = args.sortie / "resultats.json"
+    anciens = json.loads(fichier_res.read_text(encoding="utf-8")) if fichier_res.exists() else []
+    resultats = {r["modele"]: r for r in anciens}
     for modele in modeles:
-        executer_modele(modele, avis, args.sortie, None if args.anonyme else cle, args.paralleles, args.anonyme)
-        resultats.append(bilan(modele, avis, args.sortie))
-    (args.sortie / "resultats.json").write_text(json.dumps(resultats, indent=2, ensure_ascii=False), encoding="utf-8")
+        try:
+            executer_modele(modele, avis, args.sortie, None if args.anonyme else cle, args.paralleles, args.anonyme)
+        except CleRefusee as e:
+            raise SystemExit(str(e))
+        resultats[modele] = bilan(modele, avis, args.sortie)
+    fichier_res.write_text(json.dumps(list(resultats.values()), indent=2, ensure_ascii=False, allow_nan=False),
+                           encoding="utf-8")
 
     print(f"\n{'modèle':38} {'notés':>6} {'échecs':>6} {'Spearman':>8} {'polarité':>8} {'hors neutres':>12} "
           f"{'coût €':>7} {'s/appel':>7}")
-    for r in resultats:
+    for r in (resultats[m] for m in modeles):
         print(f"{r['modele']:38} {r['notes']:>6} {r['echecs']:>6} {r.get('spearman_sentiment_note', '-')!s:>8} "
               f"{r.get('accord_polarite', '-')!s:>8} {r.get('accord_polarite_hors_neutres', '-')!s:>12} "
               f"{r['cout_eur']:>7} {r['duree_mediane_s']!s:>7}")
