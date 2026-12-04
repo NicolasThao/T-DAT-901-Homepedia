@@ -1,8 +1,8 @@
 """Vérifie que le code de chaque action DPE (actions/*/forepaas.json, champ params.content) est identique
-à un fichier source de pipelines/. La plateforme exécute params.content, pas pipelines/ : un écart veut dire
+à un fichier source de pipelines/ ou scraping/. La plateforme exécute params.content, pas ces fichiers : un écart veut dire
 qu'on déploierait l'ancien code.
 
-La source de chaque action est trouvée automatiquement (fichier de pipelines/ au contenu identique) :
+La source de chaque action est trouvée automatiquement (fichier de pipelines/ ou scraping/ au contenu identique) :
 ajouter une action ne demande pas de modifier ce script.
 
     python ovh/verif_actions.py            # code 1 si une action ne correspond à aucun fichier
@@ -14,6 +14,8 @@ import pathlib
 import sys
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
+# Code des actions : étapes Spark (pipelines/) et collecteurs exécutés en action Custom (scraping/)
+DOSSIERS_SOURCES = ("pipelines", "scraping")
 
 
 def normaliser(texte):
@@ -23,7 +25,7 @@ def normaliser(texte):
 def main():
     sources = {
         p.relative_to(RACINE).as_posix(): normaliser(p.read_text(encoding="utf-8"))
-        for p in sorted(RACINE.glob("pipelines/**/*.py"))
+        for dossier in DOSSIERS_SOURCES for p in sorted(RACINE.glob(f"{dossier}/**/*.py"))
     }
     ecarts = []
     for fichier in sorted(RACINE.glob("actions/*/forepaas.json")):
@@ -37,7 +39,7 @@ def main():
         proche = max(sources, key=lambda c: difflib.SequenceMatcher(None, sources[c], code).quick_ratio(),
                      default=None)
         print(f"ÉCART {action}")
-        ecarts.append(f"{action} : aucun fichier de pipelines/ identique à params.content"
+        ecarts.append(f"{action} : aucun fichier de pipelines/ ou scraping/ identique à params.content"
                       + (f" (le plus proche : {proche} ; resynchroniser l'un ou l'autre)" if proche else ""))
     if ecarts:
         print("\n".join(["", "Écarts :"] + ecarts))

@@ -17,14 +17,26 @@ FENETRE_JOURS (requetes plus legeres pour le serveur) ; reponse "Timeout. Maybe 
 donnees) ; arret apres 5 echecs consecutifs. Reprise : posts deja collectes (par subreddit, on repart du dernier
 created_utc) et commentaires deja collectes (par post) sautes : relancer complete un subreddit INCOMPLET.
 
-Usage :
+Local :
     python collecte.py --subreddits Nantes,rennes [--posts-seulement] [--min-commentaires 3]
-Sortie par defaut : data/lac/bronze/avis/reddit/posts.jsonl et commentaires.jsonl
+    Sortie par defaut : data/lac/bronze/avis/reddit/posts.jsonl et commentaires.jsonl
+
+OVHcloud Data Platform : action Custom (Python 3.11, requirement requests==2.34.2), entree customfunc(event).
+    Un seul fichier, sans import local. Les deux fichiers vivent dans le bucket (HOMEPEDIA_BUCKET, defaut
+    « homepedia ») sous bronze/avis/reddit/ : telecharges dans un dossier temporaire au debut (reprise), renvoyes au
+    bucket toutes les SAUVEGARDE_S secondes et a la fin, y compris en cas d'erreur. Variables de l'action :
+    REDDIT_SUBREDDITS (defaut : tous), REDDIT_POSTS_SEULEMENT (1 pour sauter les commentaires),
+    REDDIT_MIN_COMMENTAIRES (defaut 3), REDDIT_DEPART_A_VIDE (1 au premier lancement seulement : bucket sans
+    fichiers Reddit). Le job echoue si la collecte est incomplete (subreddit INCOMPLET, arbre de commentaires en
+    echec) : le relancer reprend. Un arret brutal (timeout, memoire) perd au plus SAUVEGARDE_S de collecte,
+    relue a la relance. Une seule execution a la fois (concurrent_execution false, defaut de la plateforme).
 """
 
 import argparse
 import json
+import os
 import re
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,14 +45,14 @@ import requests
 
 API = "https://arctic-shift.photon-reddit.com/api"
 USER_AGENT = "T-DAT-901-Epitech (usage pedagogique, projet Homepedia)"
-RACINE = Path(__file__).resolve().parents[2]
-SORTIE_DEFAUT = RACINE / "data/lac/bronze/avis/reddit"
+CLE_BRONZE = "bronze/avis/reddit"  # sous la racine du lac (local : data/lac ; OVH : bucket HOMEPEDIA_BUCKET)
 PAUSE_S = 1.0
 DEBUT_REDDIT = 1104537600  # 2005-01-01 (l API refuse after=0)
 FENETRE_JOURS = 90
 LIMITE_PAGE = 100  # maximum de l'API par requete
 PAUSES_ESSAIS = [1, 10, 30, 60, 120]  # secondes avant chaque essai
 MAX_ERREURS_CONSECUTIVES = 5
+SAUVEGARDE_S = 300  # OVH : intervalle minimal entre deux envois d'un meme fichier au bucket
 CHAMPS_POST = "id,subreddit,created_utc,title,selftext,author,score,num_comments,link_flair_text"  # URL : reddit.com/r/<sub>/comments/<id>
 
 # subreddit -> (niveau_geo, code INSEE). Volumes : docs/point_equipe.md (sources d'avis retenues)
@@ -85,7 +97,7 @@ class Client:
                 erreur = j.get("error") or r.status_code
             except (requests.RequestException, ValueError) as e:
                 erreur = e
-            print(f"  essai {essai + 1}/{len(PAUSES_ESSAIS)} {chemin} {params} : {erreur}")
+            print(f"  essai {essai + 1}/{len(PAUSES_ESSAIS)} {chemin} {params} : {erreur}", flush=True)
         self.erreurs += 1
         if self.erreurs >= MAX_ERREURS_CONSECUTIVES:
             raise SystemExit("Trop d'erreurs consecutives : arret. Relancer reprend ici.")
@@ -106,8 +118,9 @@ def etat_posts(fichier: Path) -> tuple[dict[str, int], list[dict]]:
 
 
 def collecter_posts(cli: Client, sub: str, apres: int, out, batch_id: str,
-                    deja_vus: set[str] = frozenset()) -> tuple[int, bool]:
-    """(posts ajoutes, complet). Fenetres de FENETRE_JOURS jusqu'a maintenant ; 100 posts max par requete."""
+                    deja_vus: set[str] = frozenset(), apres_page=lambda: None) -> tuple[int, bool]:
+    """(posts ajoutes, complet). Fenetres de FENETRE_JOURS jusqu'a maintenant ; 100 posts max par requete.
+    apres_page() est appele apres chaque page ecrite (sauvegarde periodique sur OVH)."""
     n, maintenant = 0, int(time.time())
     vus = set(deja_vus)
     while apres < maintenant:
@@ -138,9 +151,10 @@ def collecter_posts(cli: Client, sub: str, apres: int, out, batch_id: str,
                      _batch_id=batch_id, _date_collecte=datetime.now(timezone.utc).isoformat(timespec="seconds"))
             out.write(json.dumps(p, ensure_ascii=False) + "\n")
         out.flush()
+        apres_page()
         n += len(posts)
         if n % 2000 < 100:
-            print(f"  {sub} : {n} posts (jusqu'au {datetime.fromtimestamp(apres, timezone.utc):%Y-%m-%d})")
+            print(f"  {sub} : {n} posts (jusqu'au {datetime.fromtimestamp(apres, timezone.utc):%Y-%m-%d})", flush=True)
     return n, True
 
 
@@ -159,20 +173,22 @@ def aplatir(noeuds: list, post_id: str) -> list[dict]:
     return sortie
 
 
-def main() -> None:
-    p = argparse.ArgumentParser()
-    p.add_argument("--subreddits", help="liste separee par des virgules (defaut : tous ceux de SUBREDDITS)")
-    p.add_argument("--posts-seulement", action="store_true")
-    p.add_argument("--min-commentaires", type=int, default=3)
-    p.add_argument("--out", type=Path, default=SORTIE_DEFAUT)
-    args = p.parse_args()
-    subs = args.subreddits.split(",") if args.subreddits else list(SUBREDDITS)
+def liste_subreddits(texte: str | None) -> list[str]:
+    """« Caen, rennes » -> ["Caen", "rennes"] ; vide -> tous. ValueError si un subreddit n'a pas de rattachement."""
+    subs = [s.strip() for s in (texte or "").split(",") if s.strip()] or list(SUBREDDITS)
     inconnus = [s for s in subs if s not in SUBREDDITS]
     if inconnus:
-        raise SystemExit(f"subreddits sans rattachement geographique : {inconnus} (completer SUBREDDITS)")
+        raise ValueError(f"subreddits sans rattachement geographique : {inconnus} (completer SUBREDDITS)")
+    return subs
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    f_posts, f_comm = args.out / "posts.jsonl", args.out / "commentaires.jsonl"
+
+def collecter(subs: list[str], dossier: Path, posts_seulement: bool = False, min_commentaires: int = 3,
+              sauvegarde=lambda fichier: None) -> list[str]:
+    """Collecte dans dossier/posts.jsonl et dossier/commentaires.jsonl, en reprenant ce qu'ils contiennent deja.
+    sauvegarde(fichier) est appelee apres chaque ecriture (fichier flush, lignes completes). Renvoie ce qui reste
+    a reprendre (subreddits INCOMPLETS, arbres de commentaires en echec) : liste vide si la collecte est complete."""
+    dossier.mkdir(parents=True, exist_ok=True)
+    f_posts, f_comm = dossier / "posts.jsonl", dossier / "commentaires.jsonl"
     cli = Client()
     batch_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
@@ -185,30 +201,34 @@ def main() -> None:
     with f_posts.open("a", encoding="utf-8") as out:
         for sub in subs:
             n, complet = collecter_posts(cli, sub, dernier.get(sub, DEBUT_REDDIT) - 1, out, batch_id,
-                                         ids_par_sub.get(sub, set()))
-            print(f"{sub} : {n} nouveaux posts" + ("" if complet else "  INCOMPLET (relancer pour reprendre)"))
+                                         ids_par_sub.get(sub, set()), lambda: sauvegarde(f_posts))
+            print(f"{sub} : {n} nouveaux posts" + ("" if complet else "  INCOMPLET (relancer pour reprendre)"),
+                  flush=True)
             incomplets += [] if complet else [sub]
     if incomplets:
-        print(f"INCOMPLETS : {incomplets} -> relancer la meme commande (reprise a la derniere date collectee)")
-    if args.posts_seulement:
-        return
+        print(f"INCOMPLETS : {incomplets} -> relancer la meme commande (reprise a la derniere date collectee)",
+              flush=True)
+    a_reprendre = [f"subreddit INCOMPLET {sub}" for sub in incomplets]
+    if posts_seulement:
+        return a_reprendre
 
     _, posts = etat_posts(f_posts)
     cibles = [p for p in posts if p["subreddit_demande"] in subs
-              and (p.get("num_comments") or 0) >= args.min_commentaires
+              and (p.get("num_comments") or 0) >= min_commentaires
               and MOTS_CADRE_DE_VIE.search(f"{p.get('title') or ''} {p.get('selftext') or ''}")]
     faits = set()
     if f_comm.exists():
         with f_comm.open(encoding="utf-8") as f:
             faits = {json.loads(l)["post_id"] for l in f if l.strip()}
     a_faire = [p for p in cibles if p["id"] not in faits]
-    print(f"{len(posts)} posts, {len(cibles)} sur le cadre de vie avec >= {args.min_commentaires} commentaires, "
-          f"{len(a_faire)} arbres de commentaires a lire (~{len(a_faire) * 1.5 / 3600:.1f} h)")
-    n = 0
+    print(f"{len(posts)} posts, {len(cibles)} sur le cadre de vie avec >= {min_commentaires} commentaires, "
+          f"{len(a_faire)} arbres de commentaires a lire (~{len(a_faire) * 1.5 / 3600:.1f} h)", flush=True)
+    n, echecs = 0, 0
     with f_comm.open("a", encoding="utf-8") as out:
         for i, p in enumerate(a_faire, 1):
             j = cli.json("comments/tree", {"link_id": f"t3_{p['id']}", "limit": 9999})
-            if j is None:
+            if j is None:  # pas de trace ecrite : l'arbre sera relu a la prochaine collecte
+                echecs += 1
                 continue
             comms = aplatir(j.get("data") or [], p["id"])
             for c in comms:
@@ -219,10 +239,127 @@ def main() -> None:
             if not comms:  # garde une trace pour la reprise
                 out.write(json.dumps({"post_id": p["id"], "vide": True}) + "\n")
             out.flush()
+            sauvegarde(f_comm)
             n += len(comms)
             if i % 100 == 0 or i == len(a_faire):
-                print(f"  [{i}/{len(a_faire)}] {n} commentaires")
-    print(f"Termine : {f_posts}, {f_comm}")
+                print(f"  [{i}/{len(a_faire)}] {n} commentaires", flush=True)
+    print(f"Termine : {f_posts}, {f_comm}" + (f" ({echecs} arbres de commentaires en echec)" if echecs else ""),
+          flush=True)
+    return a_reprendre + ([f"{echecs} arbres de commentaires en echec"] if echecs else [])
+
+
+# --- OVHcloud Data Platform -------------------------------------------------------------------------------------
+def parametre(nom, defaut=None):
+    """Variable de l'action : sur OVH, dictionnaire PARAMS du SDK (variables d'environnement de l'action ou du
+    workflow), sinon os.environ (local, conteneur). Meme bloc que les etapes de pipelines/."""
+    try:
+        from forepaas.core.settings import PARAMS
+        if PARAMS.get(nom) not in (None, ""):
+            return str(PARAMS[nom])
+    except ImportError:
+        pass
+    return os.environ.get(nom, defaut)
+
+
+class SauvegardeBucket:
+    """Copie de travail locale des fichiers du bronze Reddit, synchronisee avec le bucket du projet (SDK
+    forepaas.dwh, connecteur data_store : exists / fget / fput)."""
+
+    def __init__(self, bucket, dossier: Path, intervalle_s: float = SAUVEGARDE_S):
+        self.bucket, self.dossier, self.intervalle_s = bucket, dossier, intervalle_s
+        self.dernier_envoi: dict[str, float] = {}
+        self.modifies: set[str] = set()
+
+    @staticmethod
+    def cle(nom: str) -> str:
+        return f"{CLE_BRONZE}/{nom}"
+
+    def telecharger(self, depart_a_vide: bool) -> None:
+        """Reprise : recupere les fichiers deja dans le bucket. Le fichier local est ensuite renvoye en entier par
+        fput : un fichier cru absent a tort (droits, nom de bucket, exists() faux) ecraserait le bronze du bucket.
+        Un fichier absent n'est donc accepte que si depart_a_vide (REDDIT_DEPART_A_VIDE=1, premier lancement
+        seulement). Une erreur de lecture arrete le job."""
+        absents = []
+        for nom in ("posts.jsonl", "commentaires.jsonl"):
+            if self.bucket.exists(self.cle(nom)):
+                self.bucket.fget(self.cle(nom), str(self.dossier / nom))
+                print(f"reprise : {self.cle(nom)} ({(self.dossier / nom).stat().st_size} octets)", flush=True)
+            else:
+                absents.append(self.cle(nom))
+        if absents and not depart_a_vide:
+            raise RuntimeError(f"absents du bucket : {absents}. Premier lancement ? Mettre REDDIT_DEPART_A_VIDE=1 "
+                               "pour ce lancement seulement (sinon ce fichier pourrait ecraser un bronze existant)")
+        for cle in absents:
+            print(f"reprise : {cle} absent du bucket, depart a vide (REDDIT_DEPART_A_VIDE=1)", flush=True)
+
+    def periodique(self, fichier: Path) -> None:
+        self.modifies.add(fichier.name)
+        dernier = self.dernier_envoi.get(fichier.name)
+        if dernier is None or time.monotonic() - dernier >= self.intervalle_s:
+            self.envoyer(fichier.name)
+
+    def envoyer(self, nom: str) -> None:
+        self.bucket.fput(self.cle(nom), str(self.dossier / nom))
+        self.dernier_envoi[nom] = time.monotonic()
+        self.modifies.discard(nom)
+        print(f"sauvegarde : {self.cle(nom)} ({(self.dossier / nom).stat().st_size} octets)", flush=True)
+
+    def finale(self) -> None:
+        for nom in sorted(self.modifies):
+            self.envoyer(nom)
+
+
+def oui(nom: str) -> bool:
+    return (parametre(nom) or "").strip().lower() in ("1", "true", "oui", "yes")
+
+
+def customfunc(event=None):
+    """Point d'entree d'une action Custom (Python) d'OVHcloud Data Platform. Toute anomalie leve une exception
+    (job en echec, lisible dans le journal) ; jamais SystemExit, qui arreterait le worker."""
+    from forepaas.dwh import connect
+
+    subs = liste_subreddits(parametre("REDDIT_SUBREDDITS"))
+    min_commentaires = int(parametre("REDDIT_MIN_COMMENTAIRES") or 3)
+    bucket = connect(f"data_store/{parametre('HOMEPEDIA_BUCKET') or 'homepedia'}")
+    with tempfile.TemporaryDirectory(prefix="reddit_") as d:
+        sauvegarde = SauvegardeBucket(bucket, Path(d))
+        sauvegarde.telecharger(oui("REDDIT_DEPART_A_VIDE"))
+        erreur = None
+        try:
+            a_reprendre = collecter(subs, Path(d), oui("REDDIT_POSTS_SEULEMENT"), min_commentaires,
+                                    sauvegarde=sauvegarde.periodique)
+        except SystemExit as e:  # trop d'erreurs consecutives
+            erreur = RuntimeError(str(e))
+        except Exception as e:
+            erreur = e
+        try:
+            sauvegarde.finale()  # ce qui est collecte est garde, meme en cas d'erreur
+        except Exception as e:
+            if erreur is None:
+                raise
+            print(f"sauvegarde finale en echec ({e!r}) ; erreur d'origine ci-dessous", flush=True)
+        if erreur is not None:
+            raise erreur
+    if a_reprendre:
+        raise RuntimeError(f"collecte a reprendre : {a_reprendre} (relancer l'action reprend)")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--subreddits", help="liste separee par des virgules (defaut : tous ceux de SUBREDDITS)")
+    p.add_argument("--posts-seulement", action="store_true")
+    p.add_argument("--min-commentaires", type=int, default=3)
+    p.add_argument("--out", type=Path, help="defaut : data/lac/bronze/avis/reddit a la racine du depot")
+    args = p.parse_args()
+    try:
+        subs = liste_subreddits(args.subreddits)
+    except ValueError as e:
+        p.error(str(e))
+    # Calcule ici et non au chargement du module : sur OVH le fichier n'est pas dans le depot (parents[2] absent)
+    out = args.out or Path(__file__).resolve().parents[2] / "data/lac" / CLE_BRONZE
+    a_reprendre = collecter(subs, out, args.posts_seulement, args.min_commentaires)
+    if a_reprendre:
+        raise SystemExit(f"A reprendre : {a_reprendre} -> relancer la meme commande")
 
 
 if __name__ == "__main__":

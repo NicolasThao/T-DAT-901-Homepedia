@@ -9,7 +9,7 @@ name: ovh-sync
 on:
   push:
     branches: [master]
-    paths: ["actions/**", "pipelines/**", "ovh/**", ".github/workflows/ovh-sync.yml"]
+    paths: ["actions/**", "pipelines/**", "scraping/**", "ovh/**", ".github/workflows/ovh-sync.yml"]
   workflow_dispatch:
 
 permissions:

@@ -57,6 +57,30 @@ Rien à paramétrer si R2 et R4 s'appellent `homepedia`. Sinon, variables d'envi
 Chaque job s'exécute sous le **compte de service** associé à l'action ou au workflow (`dpe-jobs-preferences.md`,
 « Service account ») : ce compte doit avoir accès au bucket.
 
+**Collecte Reddit (bronze avis).** Action **Custom** (Python, pas PySpark : le collecteur ne fait que des appels
+HTTP à ~1 requête/s), dans un workflow **à part** `collecte-avis` : un workflow ne mélange pas actions Python et
+PySpark (`dpe-workflows.md`). Le workflow `pipeline-avis` se lance après.
+
+| Réglage | Valeur |
+|---|---|
+| Fichier | `scraping/reddit/collecte.py`, fonction `customfunc` |
+| Langage | Python 3.11 ; requirement `requests==2.34.2` (la version installée par défaut est la 2.22) |
+| Timeout | `null` (permis pour une action Custom, `dpe-jobs-preferences.md`) ou 24 h ; un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
+| Exécution concurrente | désactivée (`concurrent_execution: false`, défaut) : deux exécutions écraseraient mutuellement leurs fichiers |
+| Variables (sur le **workflow** `collecte-avis`, propre à chaque projet ; jamais sur l'action, dont la configuration est commitée dans Git et tirée par tous les projets) | `REDDIT_SUBREDDITS` (ex. `Caen` ; défaut : tous), `REDDIT_POSTS_SEULEMENT` (`1` = sans commentaires), `REDDIT_MIN_COMMENTAIRES` (défaut 3), `HOMEPEDIA_BUCKET` (défaut `homepedia`), `REDDIT_DEPART_A_VIDE` (`1` seulement quand un des deux fichiers n'existe pas encore dans le bucket, puis retirer) |
+| Lit → écrit | `bronze/avis/reddit/posts.jsonl` et `commentaires.jsonl` du bucket : téléchargés au départ (reprise), renvoyés toutes les 5 min et à la fin, même quand le job échoue |
+
+Création : l'action est créée une fois dans une console (dépôt de `collecte.py`, sans variable), puis **↑ push** :
+la CI vérifie que `actions/<action>/forepaas.json` reprend `scraping/reddit/collecte.py` à l'identique
+(`ovh/verif_actions.py`) et la tire dans tous les projets. Chacun crée ensuite son workflow `collecte-avis`.
+
+Le job échoue si la collecte est incomplète (subreddit INCOMPLET, arbre de commentaires en échec, 5 erreurs
+consécutives de l'API) ; ce qui est collecté reste dans le bucket et une relance reprend où il s'est arrêté. Il refuse
+aussi de démarrer si un fichier manque dans le bucket sans `REDDIT_DEPART_A_VIDE=1` : un fichier cru absent à tort
+écraserait le bronze. Premier lancement : `REDDIT_SUBREDDITS=Caen`, `REDDIT_POSTS_SEULEMENT=1`,
+`REDDIT_DEPART_A_VIDE=1` (vérifie la sortie réseau et l'écriture dans le bucket). Une collecte locale peut servir
+de départ : déposer ses fichiers sous `bronze/avis/reddit/` du bucket avant le premier lancement.
+
 Sur le poste, ajouter à `db/.env` (jamais versionné) :
 
 ```
