@@ -22,6 +22,16 @@ def normaliser(texte):
     return texte.replace("\r\n", "\n")
 
 
+def code_action(fichier):
+    """Code exécuté par l'action : params.content (actions Custom PySpark) ou, s'il est vide, le fichier
+    params.filename rangé à côté de forepaas.json (actions Custom Python, constaté au push du 2026-12-04)."""
+    params = json.loads(fichier.read_text(encoding="utf-8")).get("params", {})
+    if params.get("content"):
+        return normaliser(params["content"])
+    a_cote = fichier.parent / (params.get("filename") or "")
+    return normaliser(a_cote.read_text(encoding="utf-8")) if params.get("filename") and a_cote.is_file() else ""
+
+
 def main():
     sources = {
         p.relative_to(RACINE).as_posix(): normaliser(p.read_text(encoding="utf-8"))
@@ -30,7 +40,7 @@ def main():
     ecarts = []
     for fichier in sorted(RACINE.glob("actions/*/forepaas.json")):
         action = fichier.parent.name
-        code = normaliser(json.loads(fichier.read_text(encoding="utf-8")).get("params", {}).get("content") or "")
+        code = code_action(fichier)
         identiques = [chemin for chemin, texte in sources.items() if texte == code]
         if identiques:
             print(f"OK    {action} <-> {', '.join(identiques)}")
@@ -39,7 +49,7 @@ def main():
         proche = max(sources, key=lambda c: difflib.SequenceMatcher(None, sources[c], code).quick_ratio(),
                      default=None)
         print(f"ÉCART {action}")
-        ecarts.append(f"{action} : aucun fichier de pipelines/ ou scraping/ identique à params.content"
+        ecarts.append(f"{action} : aucun fichier de pipelines/ ou scraping/ identique au code de l'action"
                       + (f" (le plus proche : {proche} ; resynchroniser l'un ou l'autre)" if proche else ""))
     if ecarts:
         print("\n".join(["", "Écarts :"] + ecarts))
