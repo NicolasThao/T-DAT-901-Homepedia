@@ -1,0 +1,57 @@
+# Après un merge sur master : pousse le code des actions dans le dépôt DPE de chaque projet OVH du groupe
+# (équivalent de la flèche ↓ « pull » de la console). Ne déploie PAS (pas de Play) et ne lance aucun job :
+# chacun déploie la nouvelle version quand il le décide.
+#
+# Projets : ovh/projets.json. Secrets par projet : OVH_<secret>_KEY et OVH_<secret>_SECRET
+# (clés API d'un compte de service du projet, ajoutées par un admin du repo).
+name: ovh-sync
+
+on:
+  push:
+    branches: [master]
+    paths: ["actions/**", "pipelines/**", "ovh/**", ".github/workflows/ovh-sync.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verif:
+    runs-on: ubuntu-latest
+    outputs:
+      projets: ${{ steps.projets.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Code des actions = pipelines/
+        run: python ovh/verif_actions.py
+      - id: projets
+        name: Liste des projets
+        run: echo "liste=$(python -c 'import json;print(json.dumps(json.load(open("ovh/projets.json"))))')" >> "$GITHUB_OUTPUT"
+
+  pull:
+    needs: verif
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        projet: ${{ fromJSON(needs.verif.outputs.projets) }}
+    name: pull ${{ matrix.projet.nom }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pull master dans le dépôt DPE (sans Play)
+        env:
+          DP_URL: ${{ matrix.projet.dp_url }}
+          DP_REPO_ID: ${{ matrix.projet.repo_id }}
+          DP_KEY: ${{ secrets[format('OVH_{0}_KEY', matrix.projet.secret)] }}
+          DP_SECRET: ${{ secrets[format('OVH_{0}_SECRET', matrix.projet.secret)] }}
+        run: |
+          if [ -z "$DP_KEY" ] || [ -z "$DP_SECRET" ]; then
+            echo "::error::secrets OVH_${{ matrix.projet.secret }}_KEY / _SECRET absents"; exit 1
+          fi
+          python ovh/ci_pull.py
