@@ -1,0 +1,65 @@
+{
+    "action": "custom",
+    "action_id": "6b129a914dde75a941db2dc9",
+    "description": "",
+    "display_name": "avis-collecte-reddit",
+    "environment": {
+        "_id": "6b129a914dde75a941db2dca",
+        "build": null,
+        "concurrent_execution": false,
+        "dependencies": {
+            "forepaas": {},
+            "javascript": {},
+            "python": {},
+            "system": {}
+        },
+        "fppm": null,
+        "fpu": {
+            "instances": 1,
+            "size": 2,
+            "type": "fpu-s"
+        },
+        "language_version": "3.11",
+        "linked_deployment": null,
+        "log_level": "info",
+        "modules": [],
+        "params": {
+            "auto_flushall": true,
+            "perimeter": {},
+            "segmentation": {}
+        },
+        "repository_version_override": "disabled",
+        "service_account": "default",
+        "status": null,
+        "timeout": "24h",
+        "type": "serverless",
+        "variables": {}
+    },
+    "history": null,
+    "language": "python3",
+    "modules": [
+        {
+            "id": "custom",
+            "type": "action",
+            "version": "latest"
+        }
+    ],
+    "name": "avis_collecte_reddit",
+    "params": {
+        "content": "",
+        "dependencies": {
+            "python": {
+                "requests==2.34.2": null
+            }
+        },
+        "filename": "collecte.py",
+        "func": "customfunc",
+        "preallocation": false,
+        "stop_on_failure": false,
+        "timeout": "2h"
+    },
+    "tags": {
+        "path": "",
+        "tags": []
+    }
+}
