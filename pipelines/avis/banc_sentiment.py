@@ -41,11 +41,12 @@ URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
 SOURCES_NOTEES = ("villes-en-france", "villesavivre")
 # Prix en € par million de jetons (entrée, sortie) et paramètres propres au modèle. Catalogue AI Endpoints lu le
 # 2026-12-04 (catalog.endpoints.ai.ovh.net/rest/v1/models_v2). Qwen raisonne même en effort « low » (1 302 jetons de
-# réflexion pour une note, essai du 2026-12-04) : la réflexion est coupée.
+# réflexion pour une note) ; « none » la coupe (0 jeton, 0,5 s), chat_template_kwargs est refusé (HTTP 400). Essais du
+# 2026-12-04.
 MODELES = {
     "Mistral-Small-3.2-24B-Instruct-2506": {"prix": (0.09, 0.28), "params": {}},
     "gpt-oss-20b": {"prix": (0.04, 0.15), "params": {"reasoning_effort": "low"}},
-    "Qwen3.5-9B": {"prix": (0.10, 0.15), "params": {"chat_template_kwargs": {"enable_thinking": False}}},
+    "Qwen3.5-9B": {"prix": (0.10, 0.15), "params": {"reasoning_effort": "none"}},
 }
 TEMPERATURE = 0
 CONSIGNE = (
@@ -58,9 +59,10 @@ FORMAT = {"type": "json_schema", "json_schema": {"name": "note", "strict": True,
     "required": ["note"], "additionalProperties": False}}}
 ESSAIS = 6
 REFUS_CLE = ("HTTP 401", "HTTP 403")
+MAX_4XX_D_AFFILEE = 5  # paramètre refusé par le modèle, par exemple : inutile d'envoyer tout le corpus
 
 
-class CleRefusee(Exception):
+class ArretModele(Exception):
     pass
 
 
@@ -159,16 +161,18 @@ def executer_modele(modele: str, avis: pd.DataFrame, sortie: Path, cle: str | No
     a_faire = avis[[(i, e) not in faits for i, e in zip(avis["_id"], avis["empreinte"])]]
     print(f"{modele} ({fichier.name}) : {len(avis)} avis, {len(avis) - len(a_faire)} déjà notés, "
           f"{len(a_faire)} à faire", flush=True)
-    verrou, compte, refus = threading.Lock(), [0], threading.Event()
+    verrou, compte, refus, d_affilee = threading.Lock(), [0], threading.Event(), [0]
     session = requests.Session()
 
     def un(ligne):
         if refus.is_set():
             return
         res = {"_id": ligne["_id"], "empreinte": ligne["empreinte"], **noter(session, modele, ligne["texte_envoye"], cle)}
-        if str(res.get("erreur", "")).startswith(REFUS_CLE):
-            refus.set()
+        erreur = str(res.get("erreur", ""))
         with verrou:
+            d_affilee[0] = d_affilee[0] + 1 if erreur.startswith("HTTP 4") else 0
+            if erreur.startswith(REFUS_CLE) or d_affilee[0] >= MAX_4XX_D_AFFILEE:
+                refus.set()
             with fichier.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
             compte[0] += 1
@@ -185,7 +189,8 @@ def executer_modele(modele: str, avis: pd.DataFrame, sortie: Path, cle: str | No
         with ThreadPoolExecutor(paralleles) as ex:
             list(ex.map(un, lignes))
     if refus.is_set():
-        raise CleRefusee(f"{modele} : clé refusée (401/403), arrêt ; vérifier OVH_AI_ENDPOINTS_KEY")
+        raise ArretModele(f"{modele} arrêté : clé refusée (401/403) ou {MAX_4XX_D_AFFILEE} erreurs 4xx d'affilée, "
+                          f"cf. le champ « erreur » de {fichier.name}")
 
 
 def sans_nan(x):
@@ -251,8 +256,8 @@ def main() -> None:
     for modele in modeles:
         try:
             executer_modele(modele, avis, args.sortie, None if args.anonyme else cle, args.paralleles, args.anonyme)
-        except CleRefusee as e:
-            raise SystemExit(str(e))
+        except ArretModele as e:
+            print(e, flush=True)
         resultats[modele] = bilan(modele, avis, args.sortie)
     fichier_res.write_text(json.dumps(list(resultats.values()), indent=2, ensure_ascii=False, allow_nan=False),
                            encoding="utf-8")
