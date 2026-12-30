@@ -1,0 +1,63 @@
+{
+    "action": "custom-pyspark",
+    "action_id": "6b3521c2f58a160d4e90a08a",
+    "description": "",
+    "display_name": "avis-argent-or",
+    "environment": {
+        "_id": "6b3521c2f58a160d4e90a08b",
+        "build": null,
+        "concurrent_execution": false,
+        "dependencies": {
+            "forepaas": {},
+            "javascript": {},
+            "python": {},
+            "system": {}
+        },
+        "fppm": null,
+        "fpu": {
+            "instances": 1,
+            "size": 2,
+            "type": "fpu-s"
+        },
+        "language_version": "3.11",
+        "linked_deployment": null,
+        "log_level": "info",
+        "modules": [],
+        "params": {
+            "auto_flushall": false,
+            "perimeter": {},
+            "segmentation": {}
+        },
+        "repository_version_override": "disabled",
+        "service_account": "default",
+        "status": null,
+        "timeout": "24h",
+        "type": "serverless",
+        "variables": {}
+    },
+    "language": "pyspark",
+    "modules": [
+        {
+            "id": "custom-pyspark",
+            "type": "action",
+            "version": "latest"
+        }
+    ],
+    "name": "avis_argent_or",
+    "params": {
+        "content": "\"\"\"\r\nPipeline avis, étape 2 : argent -> or. Indicateurs des avis par zone (commune, département, région).\r\n\r\nEntrée  : argent/avis/ (Parquet, bronze_vers_argent.py), argent/avis_nlp/ (Parquet, nlp.py),\r\n          bronze/referentiel/communes.csv (département -> région)\r\nSortie  : or/indicateurs_avis/ (un CSV : petit, chargé dans PostgreSQL par db/load_avis.py si les contrôles passent)\r\n\r\nAvis retenus : non vides, non doublons. Rattachement : un avis de commune compte pour sa commune, son département\r\net sa région ; un avis rattaché à une région seulement (Routard sans commune, r/Bretagne...) compte pour sa\r\nrégion seulement. Avis non rattachés : exclus des indicateurs (comptés par les contrôles).\r\n\r\nIndicateurs par zone :\r\n- nb_avis, nb_avis_analyses (sentiment calculé : texte en français), nb_sources, date_min, date_max ;\r\n- note_habitants_moyenne : moyenne des notes données par les habitants eux-mêmes (sur 5), quand la source en a ;\r\n- sentiment_moyen (espérance en étoiles, 1 à 5), part_negatif, part_positif ;\r\n- par thème t : part_<t> (part des avis analysés qui citent le thème) et sentiment_<t> (sentiment moyen de ces avis).\r\nUne zone avec moins de SEUIL_AVIS avis analysés garde ses comptes mais ses moyennes et parts sont NULL : un score\r\ncalculé sur 2 avis serait affiché comme s'il était fiable.\r\n\r\nUn seul fichier, sans import local : c'est la forme d'une action « Custom PySpark » d'OVHcloud Data Platform.\r\nLocal  : spark-submit pipelines/avis/argent_vers_or.py\r\nOVH    : action Custom PySpark, entrée customfunc(event)\r\n\"\"\"\r\n\r\nimport os\r\nimport time\r\nfrom datetime import datetime, timezone\r\n\r\nfrom pyspark.sql import Window\r\nfrom pyspark.sql import functions as F\r\n\r\nETAPE = \"avis_argent_vers_or\"\r\nSEUIL_AVIS = 5\r\nTHEMES = [\"securite\", \"bruit\", \"proprete\", \"transports\", \"commerces\", \"ecoles\", \"nature\", \"logement\", \"emploi\",\r\n          \"sante\", \"culture_loisirs\", \"ambiance\"]  # mêmes clés que pipelines/avis/nlp.py\r\n\r\n\r\n# --- Accès au lac (bloc identique dans chaque étape : une action OVH ne peut pas importer un autre fichier) ---\r\ndef parametre(nom, defaut=None):\r\n    \"\"\"Variable de l'action : sur OVH, dictionnaire PARAMS du SDK (variables d'environnement de l'action ou du\r\n    workflow), sinon os.environ (local, conteneur).\"\"\"\r\n    try:\r\n        from forepaas.core.settings import PARAMS\r\n        if PARAMS.get(nom) not in (None, \"\"):\r\n            return str(PARAMS[nom])\r\n    except ImportError:\r\n        pass\r\n    return os.environ.get(nom, defaut)\r\n\r\n\r\ndef contexte(nom):\r\n    \"\"\"(spark, url) ; url(\"bronze/dvf/2022.csv.gz\") donne l'adresse du fichier dans le lac.\r\n\r\n    Paramètres lus par parametre() :\r\n    - HOMEPEDIA_URL_LAC défini (ex. s3a://project-<id>/homepedia) : adresse directe, session Spark existante ;\r\n    - SDK OVHcloud présent (forepaas) : source Buckets HOMEPEDIA_SOURCE (défaut « homepedia ») ;\r\n    - sinon, local : dossier HOMEPEDIA_LAC (défaut data/lac à la racine du dépôt).\r\n    \"\"\"\r\n    from pyspark.sql import SparkSession\r\n    base = parametre(\"HOMEPEDIA_URL_LAC\")\r\n    if base:\r\n        return SparkSession.builder.appName(nom).getOrCreate(), lambda chemin: f\"{base.rstrip('/')}/{chemin}\"\r\n    try:\r\n        from forepaas.dwh import connect\r\n    except ImportError:\r\n        from pathlib import Path\r\n        racine = Path(parametre(\"HOMEPEDIA_LAC\", Path(__file__).resolve().parents[2] / \"data\" / \"lac\"))\r\n        spark = SparkSession.builder.appName(nom).master(\"local[*]\").getOrCreate()\r\n        return spark, lambda chemin: str(racine / chemin)\r\n    cn = connect(f\"dwh/{parametre('HOMEPEDIA_SOURCE', 'homepedia')}/\")\r\n    bucket = parametre(\"HOMEPEDIA_BUCKET\", \"homepedia\")\r\n\r\n    # get_spark_url (constaté au 1er run OVH, 2026-12-01) concatène ses deux premiers arguments sans « / » et peut\r\n    # renvoyer une liste, que DataFrameWriter.parquet refuse. On en tire une seule fois l'adresse de base du lac à\r\n    # partir d'un fichier connu du bronze, puis les chemins sont construits par concaténation.\r\n    repere = \"bronze/referentiel/communes.csv\"\r\n    adresse = cn.get_spark_url(\"\", repere, bucket=bucket)\r\n    adresse = adresse[0] if isinstance(adresse, (list, tuple)) else adresse\r\n    if not str(adresse).endswith(repere):\r\n        raise RuntimeError(f\"adresse inattendue renvoyée par get_spark_url : {adresse}\")\r\n    base = str(adresse)[: -len(repere)]\r\n    journal(f\"lac : {base}\")\r\n    return cn.get_spark_session(), lambda chemin: base + chemin\r\n\r\n\r\ndef journal(message):\r\n    print(f\"[{ETAPE}] {message}\", flush=True)\r\n# ---------------------------------------------------------------------------------------------------------------\r\n\r\n\r\ndef avis_enrichis(spark, url):\r\n    avis = (spark.read.parquet(url(\"argent/avis\"))\r\n            .filter(~F.col(\"texte_vide\") & ~F.col(\"doublon\") & F.col(\"niveau_geo\").isNotNull()))\r\n    nlp = (spark.read.parquet(url(\"argent/avis_nlp\"))\r\n           .withColumn(\"r\", F.row_number().over(\r\n               Window.partitionBy(\"_id\").orderBy(F.col(\"_date_analyse\").desc())))\r\n           .filter(\"r = 1\").select(\"_id\", \"sentiment\", \"sentiment_note\", \"themes\"))\r\n    return avis.join(nlp, \"_id\", \"left\")\r\n\r\n\r\ndef par_zone(a):\r\n    \"\"\"Une ligne par (avis, zone) : commune + département + région, ou région seule.\"\"\"\r\n    commune = a.filter(F.col(\"niveau_geo\") == \"commune\")\r\n    return (commune.select(\"*\", F.lit(\"commune\").alias(\"niveau\"), F.col(\"code_insee\").alias(\"code_geo\"))\r\n            .unionByName(commune.select(\"*\", F.lit(\"departement\").alias(\"niveau\"),\r\n                                        F.col(\"code_departement\").alias(\"code_geo\")))\r\n            .unionByName(a.filter(F.col(\"code_region\").isNotNull())\r\n                         .select(\"*\", F.lit(\"region\").alias(\"niveau\"), F.col(\"code_region\").alias(\"code_geo\"))))\r\n\r\n\r\ndef indicateurs(z):\r\n    analyse = F.col(\"sentiment_note\").isNotNull()\r\n    fiable = F.col(\"nb_avis_analyses\") >= SEUIL_AVIS\r\n    aggs = [\r\n        F.count(F.lit(1)).alias(\"nb_avis\"),\r\n        F.sum(analyse.cast(\"int\")).alias(\"nb_avis_analyses\"),\r\n        F.countDistinct(\"source\").alias(\"nb_sources\"),\r\n        F.min(\"date_publication\").alias(\"date_min\"), F.max(\"date_publication\").alias(\"date_max\"),\r\n        F.avg(\"note\").alias(\"note_habitants_moyenne\"),\r\n        F.sum(F.col(\"note\").isNotNull().cast(\"int\")).alias(\"nb_notes_habitants\"),\r\n        F.avg(\"sentiment_note\").alias(\"sentiment_moyen\"),\r\n        F.avg(F.when(analyse, (F.col(\"sentiment\") == \"negatif\").cast(\"int\"))).alias(\"part_negatif\"),\r\n        F.avg(F.when(analyse, (F.col(\"sentiment\") == \"positif\").cast(\"int\"))).alias(\"part_positif\"),\r\n    ]\r\n    for t in THEMES:\r\n        cite = F.array_contains(\"themes\", t)\r\n        aggs += [F.avg(F.when(analyse, cite.cast(\"int\"))).alias(f\"part_{t}\"),\r\n                 F.avg(F.when(analyse & cite, F.col(\"sentiment_note\"))).alias(f\"sentiment_{t}\")]\r\n    g = z.groupBy(F.col(\"niveau\").alias(\"niveau_geo\"), \"code_geo\").agg(*aggs)\r\n    moyennes = [\"sentiment_moyen\", \"part_negatif\", \"part_positif\"] + [f\"{p}_{t}\" for t in THEMES for p in (\"part\", \"sentiment\")]\r\n    return g.select(\r\n        \"niveau_geo\", \"code_geo\", \"nb_avis\", \"nb_avis_analyses\", \"nb_sources\", \"date_min\", \"date_max\",\r\n        F.round(F.when(F.col(\"nb_notes_habitants\") >= SEUIL_AVIS, F.col(\"note_habitants_moyenne\")), 3)\r\n         .alias(\"note_habitants_moyenne\"),\r\n        \"nb_notes_habitants\",\r\n        *[F.round(F.when(fiable, F.col(c)), 4).alias(c) for c in moyennes],\r\n    )\r\n\r\n\r\ndef executer():\r\n    t0 = time.time()\r\n    spark, url = contexte(ETAPE)\r\n    lot = datetime.now(timezone.utc).strftime(\"%Y%m%dT%H%M%SZ\")\r\n    ind = (indicateurs(par_zone(avis_enrichis(spark, url)))\r\n           .withColumn(\"_source\", F.lit(\"avis\"))\r\n           .withColumn(\"_date_ingestion\", F.current_timestamp())\r\n           .withColumn(\"_batch_id\", F.lit(lot)))\r\n    ind.coalesce(1).write.mode(\"overwrite\").option(\"header\", True).csv(url(\"or/indicateurs_avis\"))\r\n    relu = spark.read.csv(url(\"or/indicateurs_avis\"), header=True, inferSchema=True)\r\n    for r in relu.groupBy(\"niveau_geo\").agg(\r\n            F.count(F.lit(1)).alias(\"zones\"),\r\n            F.sum((F.col(\"sentiment_moyen\").isNotNull()).cast(\"int\")).alias(\"fiables\"),\r\n            F.sum(\"nb_avis\").alias(\"avis\")).orderBy(\"niveau_geo\").collect():\r\n        journal(f\"{r.niveau_geo} : {r.zones} zones ({r.fiables} avec >= {SEUIL_AVIS} avis analysés), {r.avis} avis\")\r\n    journal(f\"lot {lot} écrit dans or/indicateurs_avis ({time.time() - t0:.0f} s)\")\r\n\r\n\r\ndef customfunc(event=None):\r\n    \"\"\"Point d'entrée d'une action Custom PySpark d'OVHcloud Data Platform.\"\"\"\r\n    executer()\r\n\r\n\r\nif __name__ == \"__main__\":\r\n    executer()\r\n",
+        "dependencies": {
+            "python": {}
+        },
+        "driver_dpu": 2,
+        "filename": "argent_vers_or.py",
+        "func": "customfunc",
+        "preallocation": false,
+        "stop_on_failure": true,
+        "timeout": "2h"
+    },
+    "tags": {
+        "path": "",
+        "tags": []
+    }
+}

@@ -1,0 +1,63 @@
+{
+    "action": "custom-pyspark",
+    "action_id": "6b3521eef58a160d4e90a08d",
+    "description": "",
+    "display_name": "avis-controles",
+    "environment": {
+        "_id": "6b3521eef58a160d4e90a08e",
+        "build": null,
+        "concurrent_execution": false,
+        "dependencies": {
+            "forepaas": {},
+            "javascript": {},
+            "python": {},
+            "system": {}
+        },
+        "fppm": null,
+        "fpu": {
+            "instances": 1,
+            "size": 2,
+            "type": "fpu-s"
+        },
+        "language_version": "3.11",
+        "linked_deployment": null,
+        "log_level": "info",
+        "modules": [],
+        "params": {
+            "auto_flushall": false,
+            "perimeter": {},
+            "segmentation": {}
+        },
+        "repository_version_override": "disabled",
+        "service_account": "default",
+        "status": null,
+        "timeout": "24h",
+        "type": "serverless",
+        "variables": {}
+    },
+    "language": "pyspark",
+    "modules": [
+        {
+            "id": "custom-pyspark",
+            "type": "action",
+            "version": "latest"
+        }
+    ],
+    "name": "avis_controles",
+    "params": {
+        "content": "\"\"\"\r\nPipeline avis, étape 3 : contrôles PASS/FAIL des couches argent, NLP et or. Échoue (exception) si un contrôle échoue :\r\nle workflow s'arrête en erreur et db/load_avis.py refuse de charger un lot or non validé.\r\n\r\nEntrée  : argent/avis/, argent/avis_nlp/, argent/avis_nlp_validation.json, or/indicateurs_avis/\r\nSortie  : or/controles_avis/ (un CSV : controle, ok, detail, _batch_id = lot or contrôlé)\r\n\r\nSeuils fixés avant de regarder les résultats :\r\n- au plus 5 % d'avis non rattachés à un territoire ;\r\n- au moins 99 % des avis analysables passés par l'étape NLP ;\r\n- corrélation de Spearman >= 0,4 entre le sentiment calculé et la note donnée par l'habitant (sinon le modèle ne\r\n  mesure pas ce qu'on affiche).\r\n\r\nUn seul fichier, sans import local : c'est la forme d'une action « Custom PySpark » d'OVHcloud Data Platform.\r\nLocal  : spark-submit pipelines/avis/controles.py\r\nOVH    : action Custom PySpark, entrée customfunc(event)\r\n\"\"\"\r\n\r\nimport os\r\n\r\nfrom pyspark.sql import Window\r\nfrom pyspark.sql import functions as F\r\n\r\nETAPE = \"avis_controles\"\r\nPART_MAX_NON_RATTACHES = 0.05\r\nCOUVERTURE_NLP_MIN = 0.99\r\nSPEARMAN_MIN = 0.4\r\nSEUIL_AVIS = 5  # même valeur que argent_vers_or.py\r\n\r\n\r\n# --- Accès au lac (bloc identique dans chaque étape : une action OVH ne peut pas importer un autre fichier) ---\r\ndef parametre(nom, defaut=None):\r\n    \"\"\"Variable de l'action : sur OVH, dictionnaire PARAMS du SDK (variables d'environnement de l'action ou du\r\n    workflow), sinon os.environ (local, conteneur).\"\"\"\r\n    try:\r\n        from forepaas.core.settings import PARAMS\r\n        if PARAMS.get(nom) not in (None, \"\"):\r\n            return str(PARAMS[nom])\r\n    except ImportError:\r\n        pass\r\n    return os.environ.get(nom, defaut)\r\n\r\n\r\ndef contexte(nom):\r\n    \"\"\"(spark, url) ; url(\"bronze/dvf/2022.csv.gz\") donne l'adresse du fichier dans le lac.\r\n\r\n    Paramètres lus par parametre() :\r\n    - HOMEPEDIA_URL_LAC défini (ex. s3a://project-<id>/homepedia) : adresse directe, session Spark existante ;\r\n    - SDK OVHcloud présent (forepaas) : source Buckets HOMEPEDIA_SOURCE (défaut « homepedia ») ;\r\n    - sinon, local : dossier HOMEPEDIA_LAC (défaut data/lac à la racine du dépôt).\r\n    \"\"\"\r\n    from pyspark.sql import SparkSession\r\n    base = parametre(\"HOMEPEDIA_URL_LAC\")\r\n    if base:\r\n        return SparkSession.builder.appName(nom).getOrCreate(), lambda chemin: f\"{base.rstrip('/')}/{chemin}\"\r\n    try:\r\n        from forepaas.dwh import connect\r\n    except ImportError:\r\n        from pathlib import Path\r\n        racine = Path(parametre(\"HOMEPEDIA_LAC\", Path(__file__).resolve().parents[2] / \"data\" / \"lac\"))\r\n        spark = SparkSession.builder.appName(nom).master(\"local[*]\").getOrCreate()\r\n        return spark, lambda chemin: str(racine / chemin)\r\n    cn = connect(f\"dwh/{parametre('HOMEPEDIA_SOURCE', 'homepedia')}/\")\r\n    bucket = parametre(\"HOMEPEDIA_BUCKET\", \"homepedia\")\r\n\r\n    # get_spark_url (constaté au 1er run OVH, 2026-12-01) concatène ses deux premiers arguments sans « / » et peut\r\n    # renvoyer une liste, que DataFrameWriter.parquet refuse. On en tire une seule fois l'adresse de base du lac à\r\n    # partir d'un fichier connu du bronze, puis les chemins sont construits par concaténation.\r\n    repere = \"bronze/referentiel/communes.csv\"\r\n    adresse = cn.get_spark_url(\"\", repere, bucket=bucket)\r\n    adresse = adresse[0] if isinstance(adresse, (list, tuple)) else adresse\r\n    if not str(adresse).endswith(repere):\r\n        raise RuntimeError(f\"adresse inattendue renvoyée par get_spark_url : {adresse}\")\r\n    base = str(adresse)[: -len(repere)]\r\n    journal(f\"lac : {base}\")\r\n    return cn.get_spark_session(), lambda chemin: base + chemin\r\n\r\n\r\ndef journal(message):\r\n    print(f\"[{ETAPE}] {message}\", flush=True)\r\n# ---------------------------------------------------------------------------------------------------------------\r\n\r\n\r\ndef controles_argent(spark, url):\r\n    a = spark.read.parquet(url(\"argent/avis\"))\r\n    r = a.agg(\r\n        F.count(F.lit(1)).alias(\"n\"), F.countDistinct(\"_id\").alias(\"ids\"), F.countDistinct(\"_batch_id\").alias(\"lots\"),\r\n        F.sum(F.col(\"niveau_geo\").isNull().cast(\"int\")).alias(\"non_rattaches\"),\r\n        F.sum((F.col(\"texte_vide\").isNull() | F.col(\"doublon\").isNull()).cast(\"int\")).alias(\"sans_marque\"),\r\n        F.sum((F.col(\"date_publication\").isNull() | (F.col(\"date_publication\") < F.lit(\"2000-01-01\").cast(\"date\"))\r\n               | (F.col(\"date_publication\") > F.current_date())).cast(\"int\")).alias(\"dates_hors\"),\r\n        F.sum((F.col(\"note\").isNotNull() & ~F.col(\"note\").between(1, 5)).cast(\"int\")).alias(\"notes_hors\"),\r\n        F.sum(((F.col(\"niveau_geo\") == \"commune\") & F.col(\"code_departement\").isNull()).cast(\"int\")).alias(\"communes_sans_dep\"),\r\n        F.sum((F.col(\"auteur_hash\").isNotNull() & (F.length(\"auteur_hash\") != 64)).cast(\"int\")).alias(\"hash_hors\"),\r\n    ).first()\r\n    sources = sorted(x.source for x in a.select(\"source\").distinct().collect())\r\n    part = r.non_rattaches / r.n if r.n else 1\r\n    return [\r\n        (\"argent : avis présents\", r.n > 0, f\"{r.n} avis, sources {sources}\"),\r\n        (\"argent : un seul lot\", r.lots == 1, f\"{r.lots} lots\"),\r\n        (\"argent : _id unique\", r.ids == r.n, f\"{r.ids} ids / {r.n} lignes\"),\r\n        (\"argent : marques texte_vide et doublon renseignées\", r.sans_marque == 0, f\"{r.sans_marque} sans marque\"),\r\n        (f\"argent : au plus {PART_MAX_NON_RATTACHES:.0%} d'avis non rattachés\", part <= PART_MAX_NON_RATTACHES,\r\n         f\"{r.non_rattaches} ({part:.1%})\"),\r\n        (\"argent : avis de commune avec département (référentiel)\", r.communes_sans_dep == 0, f\"{r.communes_sans_dep}\"),\r\n        (\"argent : dates entre 2000 et aujourd'hui\", r.dates_hors == 0, f\"{r.dates_hors} hors bornes\"),\r\n        (\"argent : notes des habitants entre 1 et 5\", r.notes_hors == 0, f\"{r.notes_hors} hors bornes\"),\r\n        (\"argent : pseudonymes hachés (SHA-256)\", r.hash_hors == 0, f\"{r.hash_hors} empreintes invalides\"),\r\n    ]\r\n\r\n\r\ndef controles_nlp(spark, url):\r\n    a = spark.read.parquet(url(\"argent/avis\")).filter(~F.col(\"texte_vide\") & ~F.col(\"doublon\"))\r\n    nlp = (spark.read.parquet(url(\"argent/avis_nlp\"))\r\n           .withColumn(\"r\", F.row_number().over(Window.partitionBy(\"_id\").orderBy(F.col(\"_date_analyse\").desc())))\r\n           .filter(\"r = 1\"))\r\n    n_a = a.count()\r\n    hors = nlp.filter(F.col(\"sentiment_note\").isNotNull() & ~F.col(\"sentiment_note\").between(1, 5)).count()\r\n    lot_argent = [r._batch_id for r in a.select(\"_batch_id\").distinct().collect()]\r\n    v = spark.read.option(\"multiLine\", True).json(url(\"argent/avis_nlp_validation.json\")).first()\r\n    v = v.asDict() if v is not None else {}\r\n    rho = v.get(\"spearman_sentiment_note\")\r\n    # Compté par l'étape NLP : dernière analyse faite sur le texte, les règles et le modèle courants. Compter les _id\r\n    # présents laisserait passer des résultats périmés (ancien modèle, réanalyse en échec).\r\n    couverts = v.get(\"avis_a_jour\") or 0\r\n    couverture = couverts / n_a if n_a else 0\r\n    return [\r\n        (\"nlp : validation calculée sur le lot argent courant\", [v.get(\"_batch_id\")] == lot_argent,\r\n         f\"validation {v.get('_batch_id')}, argent {lot_argent}\"),\r\n        (f\"nlp : au moins {COUVERTURE_NLP_MIN:.0%} des avis analysables analysés et à jour\", couverture >= COUVERTURE_NLP_MIN,\r\n         f\"{couverts}/{n_a} ({couverture:.1%})\"),\r\n        (\"nlp : sentiment entre 1 et 5 étoiles\", hors == 0, f\"{hors} hors bornes\"),\r\n        (f\"nlp : sentiment corrélé aux notes des habitants (Spearman >= {SPEARMAN_MIN})\",\r\n         rho is not None and rho >= SPEARMAN_MIN,\r\n         f\"rho = {rho} sur {v.get('avis_notes_compares', 0)} avis notés\"),\r\n    ]\r\n\r\n\r\ndef controles_or(spark, url):\r\n    ind = spark.read.csv(url(\"or/indicateurs_avis\"), header=True, inferSchema=True)\r\n    lots = [r._batch_id for r in ind.select(\"_batch_id\").distinct().collect()]\r\n    tot = {r.niveau_geo: r.n for r in ind.groupBy(\"niveau_geo\").agg(F.sum(\"nb_avis\").alias(\"n\")).collect()}\r\n    parts = [c for c in ind.columns if c.startswith(\"part_\")]\r\n    sentiments = [c for c in ind.columns if c.startswith(\"sentiment_\")]\r\n    hors_parts = ind.filter(F.greatest(*[F.coalesce(F.col(c), F.lit(0)) for c in parts]) > 1).count()\r\n    hors_sent = ind.filter(\r\n        (F.greatest(*[F.coalesce(F.col(c), F.lit(3)) for c in sentiments]) > 5)\r\n        | (F.least(*[F.coalesce(F.col(c), F.lit(3)) for c in sentiments]) < 1)).count()\r\n    score_sous_seuil = ind.filter(F.col(\"sentiment_moyen\").isNotNull() & (F.col(\"nb_avis_analyses\") < SEUIL_AVIS)).count()\r\n    return lots, [\r\n        (\"or : un seul lot\", len(lots) == 1, \", \".join(map(str, lots))),\r\n        (\"or : mêmes avis aux échelles commune et département\", tot.get(\"commune\") == tot.get(\"departement\"),\r\n         f\"commune {tot.get('commune')}, département {tot.get('departement')}\"),\r\n        (\"or : la région compte au moins les avis du département\",\r\n         (tot.get(\"region\") or 0) >= (tot.get(\"departement\") or 0), f\"région {tot.get('region')}\"),\r\n        (\"or : parts entre 0 et 1\", hors_parts == 0, f\"{hors_parts} zones hors bornes\"),\r\n        (\"or : sentiments entre 1 et 5\", hors_sent == 0, f\"{hors_sent} zones hors bornes\"),\r\n        (f\"or : aucun score sous {SEUIL_AVIS} avis analysés\", score_sous_seuil == 0, f\"{score_sous_seuil} zones\"),\r\n    ]\r\n\r\n\r\ndef executer():\r\n    spark, url = contexte(ETAPE)\r\n    resultats = controles_argent(spark, url) + controles_nlp(spark, url)\r\n    lots, resultats_or = controles_or(spark, url)\r\n    resultats += resultats_or\r\n    for nom, ok, detail in resultats:\r\n        journal(f\"{'PASS' if ok else 'FAIL'}  {nom}  ({detail})\")\r\n    lot = lots[0] if len(lots) == 1 else \"incoherent\"\r\n    rapport = spark.createDataFrame([(nom, bool(ok), str(detail), lot) for nom, ok, detail in resultats],\r\n                                    \"controle string, ok boolean, detail string, _batch_id string\")\r\n    rapport.coalesce(1).write.mode(\"overwrite\").option(\"header\", True).csv(url(\"or/controles_avis\"))\r\n    echecs = [nom for nom, ok, _ in resultats if not ok]\r\n    journal(f\"{'FAIL' if echecs else 'PASS'} — {len(resultats) - len(echecs)}/{len(resultats)} contrôles OK (lot or {lot})\")\r\n    if echecs:\r\n        raise RuntimeError(f\"{len(echecs)} contrôle(s) en échec : {'; '.join(echecs)}\")\r\n\r\n\r\ndef customfunc(event=None):\r\n    \"\"\"Point d'entrée d'une action Custom PySpark d'OVHcloud Data Platform.\"\"\"\r\n    executer()\r\n\r\n\r\nif __name__ == \"__main__\":\r\n    executer()\r\n",
+        "dependencies": {
+            "python": {}
+        },
+        "driver_dpu": 2,
+        "filename": "controles.py",
+        "func": "customfunc",
+        "preallocation": false,
+        "stop_on_failure": true,
+        "timeout": "2h"
+    },
+    "tags": {
+        "path": "",
+        "tags": []
+    }
+}
