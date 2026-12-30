@@ -38,15 +38,22 @@ from nlp import langue, texte_complet, valider_notes  # noqa: E402  mêmes règl
 
 RACINE = Path(__file__).resolve().parents[2]
 URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+URL_DECISION = "https://oai.endpoints.kepler.ai.cloud.ovh.net/api/v1/systemone"
 SOURCES_NOTEES = ("villes-en-france", "villesavivre")
 # Prix en € par million de jetons (entrée, sortie) et paramètres propres au modèle. Catalogue AI Endpoints lu le
 # 2026-12-04 (catalog.endpoints.ai.ovh.net/rest/v1/models_v2). Qwen raisonne même en effort « low » (1 302 jetons de
 # réflexion pour une note) ; « none » la coupe (0 jeton, 0,5 s), chat_template_kwargs est refusé (HTTP 400). Essais du
-# 2026-12-04.
+# 2026-12-04. Olala (gratuit) et clef-flash ajoutés le 2026-12-30 (catalogue relu ce jour). clef-flash n'est pas un LLM
+# de dialogue mais un modèle de décision : il rend la probabilité de chaque niveau, sans jeton de sortie.
 MODELES = {
     "Mistral-Small-3.2-24B-Instruct-2506": {"prix": (0.09, 0.28), "params": {}},
     "gpt-oss-20b": {"prix": (0.04, 0.15), "params": {"reasoning_effort": "low"}},
     "Qwen3.5-9B": {"prix": (0.10, 0.15), "params": {"reasoning_effort": "none"}},
+    "Olala-v1.0-mini-7A1B": {"prix": (0, 0), "params": {"reasoning_effort": "low"}},
+    "clef-flash": {"prix": (0.03255, 0), "decision": True, "params": {"questions": {"note": {
+        "type": "score",
+        "instructions": "Note que l'habitant auteur de cet avis donnerait à sa commune ou à son quartier",
+        "criteria": ["très négatif", "plutôt négatif", "mitigé", "plutôt positif", "très positif"]}}}},
 }
 TEMPERATURE = 0
 CONSIGNE = (
@@ -120,28 +127,41 @@ def lire_note(brut: str):
     return note if isinstance(note, int) and not isinstance(note, bool) and 1 <= note <= 5 else None
 
 
+def lire_decision(j: dict):
+    """Note de 1 à 5 (espérance, donc décimale) tirée du niveau 0 à 4 d'un modèle de décision, sinon None."""
+    try:
+        note = j["answers"]["note"]["score"] + 1
+    except (KeyError, TypeError):
+        return None
+    return round(note, 3) if 1 <= note <= 5 else None
+
+
 def noter(session, modele: str, texte: str, cle: str | None) -> dict:
     """Un appel ; nouvel essai sur 429, 5xx, erreur réseau ou réponse 200 mal formée (attente doublée à chaque fois)."""
     corps = {"model": modele, "temperature": TEMPERATURE, "response_format": FORMAT, **MODELES[modele]["params"],
              "messages": [{"role": "system", "content": CONSIGNE}, {"role": "user", "content": texte}]}
+    decision = MODELES[modele].get("decision", False)
+    if decision:
+        corps = {"model": modele, "state": texte, **MODELES[modele]["params"]}
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
     attente, erreur = 5, None
     for _ in range(ESSAIS):
         t0 = time.time()
         try:
-            r = session.post(URL, json=corps, headers=entetes, timeout=120)
+            r = session.post(URL_DECISION if decision else URL, json=corps, headers=entetes, timeout=120)
             if r.status_code == 429 or r.status_code >= 500:
                 erreur = f"HTTP {r.status_code}"
             elif r.status_code != 200:
                 return {"erreur": f"HTTP {r.status_code} : {r.text[:200]}"}
             else:
                 j = r.json()
-                brut = j["choices"][0]["message"]["content"]
+                brut = json.dumps(j["answers"]) if decision else j["choices"][0]["message"]["content"]
                 u = j.get("usage") or {}
                 res = {"brut": brut, "duree_s": round(time.time() - t0, 2),
-                       "prompt_tokens": u.get("prompt_tokens", 0), "completion_tokens": u.get("completion_tokens", 0),
+                       "prompt_tokens": u.get("prompt_tokens", u.get("input_tokens", 0)),
+                       "completion_tokens": u.get("completion_tokens", u.get("output_tokens", 0)),
                        "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens", 0),
-                       "note_llm": lire_note(brut)}
+                       "note_llm": lire_decision(j) if decision else lire_note(brut)}
                 if res["note_llm"] is None:
                     res["erreur"] = "réponse illisible"
                 return res
@@ -212,7 +232,8 @@ def bilan(modele: str, avis: pd.DataFrame, sortie: Path) -> dict:
     repondus = v[v["_merge"] == "both"]
     ok = repondus.dropna(subset=["note_llm"]).copy()
     ok["sentiment_note"] = ok["note_llm"].astype(float)
-    ok["sentiment"] = ok["note_llm"].map(lambda n: "negatif" if n <= 2 else "neutre" if n == 3 else "positif")
+    ok["sentiment"] = ok["note_llm"].map(  # round : note décimale de clef-flash
+        lambda n: "negatif" if round(n) <= 2 else "neutre" if round(n) == 3 else "positif")
     prix_e, prix_s = MODELES[modele]["prix"]
     res = {"modele": modele, "configuration": fichier_reponses(sortie, modele).stem, "avis": int(len(avis)),
            "notes": int(len(ok)), "echecs": int(len(repondus) - len(ok)), "non_traites": int(len(v) - len(repondus)),
