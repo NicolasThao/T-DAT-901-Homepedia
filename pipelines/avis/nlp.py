@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -97,7 +98,9 @@ def texte_complet(df: pd.DataFrame) -> pd.Series:
 def deja_faits(dossier: Path) -> pd.DataFrame:
     if not dossier.exists() or not any(dossier.glob("*.parquet")):
         return pd.DataFrame(columns=["_id", "empreinte"])
-    return pd.read_parquet(dossier, columns=["_id", "empreinte"])
+    # Dernière analyse seulement : c'est elle que lisent l'or et l'app, une plus ancienne ne compte pas comme faite
+    nlp = pd.read_parquet(dossier, columns=["_id", "empreinte", "_date_analyse"])
+    return nlp.sort_values("_date_analyse").drop_duplicates("_id", keep="last")[["_id", "empreinte"]]
 
 
 def classifieur():
@@ -130,7 +133,7 @@ def spearman(x: pd.Series, y: pd.Series) -> float:
     return float(x.rank().corr(y.rank()))
 
 
-def valider(lac: Path, avis: pd.DataFrame) -> dict:
+def valider(lac: Path, avis: pd.DataFrame, a_jour: int) -> dict:
     """Écrit toujours le fichier, avec le lot argent validé : un ancien résultat ne peut pas resservir.
     Sans avis noté comparable, spearman_sentiment_note = None et le contrôle échoue."""
     lot = str(avis["_batch_id"].iloc[0]) if len(avis) else None
@@ -140,11 +143,14 @@ def valider(lac: Path, avis: pd.DataFrame) -> dict:
         nlp = pd.read_parquet(dossier).sort_values("_date_analyse").drop_duplicates("_id", keep="last")
         v = avis[["_id", "source", "note"]].merge(nlp[["_id", "sentiment_note", "sentiment"]], on="_id")
         v = v.dropna(subset=["note", "sentiment_note"])
-    res = {"avis_notes_compares": int(len(v)), "spearman_sentiment_note": None, "_batch_id": lot,
+    res = {"avis_a_jour": a_jour, "avis_notes_compares": int(len(v)), "spearman_sentiment_note": None, "_batch_id": lot,
            "date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "modele": MODELE}
     if not v.empty:
         res |= valider_notes(v)
-    (lac / "argent/avis_nlp_validation.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    fichier = lac / "argent/avis_nlp_validation.json"
+    if fichier.is_dir():  # écrit par Spark (sentiment.py) lors d'un passage précédent
+        shutil.rmtree(fichier)
+    fichier.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     return res
 
 
@@ -188,7 +194,8 @@ def main() -> None:
             paquet.to_parquet(dossier / f"{lot}-{n:05d}.parquet", index=False)
             print(f"  {min(debut + PAQUET, len(a_faire))}/{len(a_faire)}", flush=True)
 
-    res = valider(args.lac, avis)
+    a_jour = len(a.merge(deja_faits(args.lac / "argent/avis_nlp"), on=["_id", "empreinte"]))
+    res = valider(args.lac, avis, a_jour)
     print("validation :", json.dumps(res, ensure_ascii=False))
 
 

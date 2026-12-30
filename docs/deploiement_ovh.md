@@ -65,7 +65,7 @@ PySpark (`dpe-workflows.md`). Le workflow `pipeline-avis` se lance après.
 |---|---|
 | Fichier | `scraping/reddit/collecte.py`, fonction `customfunc` |
 | Langage | Python 3.11 ; requirement `requests==2.34.2` (la version installée par défaut est la 2.22) |
-| Timeout | 24 h, dans `params.timeout` de `actions/avis_collecte_reddit/forepaas.json` : c'est le délai de l'**action** qui s'applique, celui du workflow ne le prolonge pas (run du 2026-12-04 arrêté par `Flow timed out after 7200s` alors que le workflow était à 24 h). Un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
+| Timeout | 24 h aux **deux** endroits : `params.timeout` de l'action (`actions/avis_collecte_reddit/forepaas.json`) et champ *Timeout* de l'onglet *Preferences* du workflow, dans la console. Les deux runs du 2026-12-04 ont été arrêtés par `Flow timed out after 7200s`, le second alors que l'action était déjà à 24 h : le champ du workflow affichait encore 2 h (passé à 24 h le 2026-12-30). Un arrêt brutal (timeout, mémoire) perd au plus 5 min de collecte, relue à la relance |
 | Exécution concurrente | désactivée (`concurrent_execution: false`, défaut) : deux exécutions écraseraient mutuellement leurs fichiers |
 | Variables (sur le **workflow** `collecte-avis`, propre à chaque projet ; jamais sur l'action, dont la configuration est commitée dans Git et tirée par tous les projets) | `REDDIT_SUBREDDITS` (ex. `Caen` ; défaut : tous), `REDDIT_POSTS_SEULEMENT` (`1` = sans commentaires), `REDDIT_MIN_COMMENTAIRES` (défaut 3), `HOMEPEDIA_BUCKET` (défaut `homepedia`), `REDDIT_DEPART_A_VIDE` (`1` seulement quand un des deux fichiers n'existe pas encore dans le bucket, puis retirer) |
 | Lit → écrit | `bronze/avis/reddit/posts.jsonl` et `commentaires.jsonl` du bucket : téléchargés au départ (reprise), renvoyés toutes les 5 min et à la fin, même quand le job échoue |
@@ -85,6 +85,13 @@ de départ : déposer ses fichiers sous `bronze/avis/reddit/` du bucket avant le
 (`scraping/<source>/collecte.py`, sortie dans `data/lac/bronze/avis/`), puis envoyées au bucket par
 `.venv\Scripts\python db\ovh.py envoyer --avis`. Reddit n'est pas envoyé : le workflow `collecte-avis` l'écrit
 lui-même dans le bucket, un envoi depuis le poste l'écraserait.
+
+**Sentiment des avis.** Action **Custom PySpark** `avis-sentiment` (`pipelines/avis/sentiment.py`), entre `avis-bronze-argent`
+et `avis-argent-or` dans `pipeline-avis`. Modèle `clef-flash` d'AI Endpoints, facturé aux jetons d'entrée seulement.
+Avant le premier lancement : `OVH_AI_ENDPOINTS_KEY` dans `db/.env`, puis `.venv\Scripts\python db\ovh.py deposer-cle`.
+Durée : la limite de 400 requêtes par minute donne environ 1 h 30 pour 33 000 avis en français au premier passage, donc
+mettre le *Timeout* du workflow (onglet *Preferences*) à 24 h ; ensuite, seuls les nouveaux avis sont envoyés. Une étape
+interrompue reprend où elle en était. `SENTIMENT_LIMITE=200` (variable du workflow) limite un premier essai.
 
 Sur le poste, ajouter à `db/.env` (jamais versionné) :
 

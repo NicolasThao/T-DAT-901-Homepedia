@@ -6,6 +6,8 @@ Passerelle entre le poste local et le lac du pipeline prix (bucket OVHcloud Data
                                --avis : bronze avis de data/lac seulement (pas la base), sauf Reddit (cf. AVIS_LOCAL)
   python db/ovh.py recuperer   or : indicateurs du dernier lot validé -> table indicateurs_prix (l'app lit la base)
   python db/ovh.py etat        contenu du lac par couche
+  python db/ovh.py deposer-cle clé AI Endpoints (OVH_AI_ENDPOINTS_KEY de db/.env) -> config/ du bucket, lue par
+                               pipelines/avis/sentiment.py : jamais dans une variable d'action, commitée dans Git
   Option --local : le lac est le dossier data/lac (mêmes chemins que le bucket), pour tester sans OVHcloud.
 
 `recuperer` ne charge un lot que si le rapport or/controles est entièrement PASS et porte sur ce même lot.
@@ -31,6 +33,7 @@ SOURCE = {"ovh": "dvf-ovhcloud", "local": "dvf-lac-local"}
 # collecte-avis écrit lui-même bronze/avis/reddit/ dans le bucket, un envoi local l'écraserait.
 AVIS_LOCAL = ["bronze/avis/routard/fils.jsonl", "bronze/avis/villes_en_france/fiches.jsonl",
               "bronze/avis/villesavivre/communes.jsonl"]
+CLE_IA = "config/ai_endpoints_key.txt"  # même chemin que FICHIER_CLE de pipelines/avis/sentiment.py
 COLONNES_OR = ["niveau_geo", "code_geo", "type_local", "periode", "prix_m2_median", "nb_ventes",
                "prix_m2_d1", "prix_m2_q1", "prix_m2_q3", "prix_m2_d9", "valeur_mediane", "surface_mediane",
                "_source", "_date_ingestion", "_batch_id"]
@@ -131,6 +134,16 @@ def envoyer_avis(lac):
         print(f"envoyé         {cle} ({(LAC_LOCAL / cle).stat().st_size / 1e6:.1f} Mo)")
 
 
+def deposer_cle(lac):
+    cle = (_env().get("OVH_AI_ENDPOINTS_KEY") or "").strip().strip("\"'")
+    if not cle or cle.startswith("<"):
+        raise SystemExit("OVH_AI_ENDPOINTS_KEY absente de db/.env")
+    if isinstance(lac, LacLocal):
+        raise SystemExit("deposer-cle --local : en local, sentiment.py lit la variable d'environnement")
+    lac.s3.put_object(Bucket=lac.bucket, Key=lac.prefixe + CLE_IA, Body=cle.encode("utf-8"))
+    print(f"clé déposée    {CLE_IA} (valeur non affichée)")
+
+
 def lire_csv_spark(lac, prefixe):
     """Lignes du CSV écrit par Spark sous `prefixe` (un dossier contenant un ou plusieurs part-*.csv)."""
     parts = [c for c in lac.lister(prefixe + "/") if c.rsplit("/", 1)[-1].startswith("part-") and c.endswith(".csv")]
@@ -177,7 +190,7 @@ def etat(lac):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("commande", choices=["envoyer", "recuperer", "etat"])
+    p.add_argument("commande", choices=["envoyer", "recuperer", "etat", "deposer-cle"])
     p.add_argument("--local", action="store_true", help="lac = data/lac au lieu du bucket OVHcloud")
     p.add_argument("--sans-dvf", action="store_true", help="envoyer : référentiel des communes seulement")
     p.add_argument("--avis", action="store_true", help="envoyer : bronze avis local seulement (sauf Reddit)")
@@ -189,6 +202,8 @@ def main():
         envoyer(lac, avec_dvf=not args.sans_dvf)
     elif args.commande == "recuperer":
         recuperer(lac, SOURCE["local" if args.local else "ovh"])
+    elif args.commande == "deposer-cle":
+        deposer_cle(lac)
     else:
         etat(lac)
 

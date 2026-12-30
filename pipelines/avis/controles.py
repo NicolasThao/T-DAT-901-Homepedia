@@ -115,17 +115,19 @@ def controles_nlp(spark, url):
            .withColumn("r", F.row_number().over(Window.partitionBy("_id").orderBy(F.col("_date_analyse").desc())))
            .filter("r = 1"))
     n_a = a.count()
-    couverts = a.join(nlp.select("_id"), "_id", "left_semi").count()
     hors = nlp.filter(F.col("sentiment_note").isNotNull() & ~F.col("sentiment_note").between(1, 5)).count()
     lot_argent = [r._batch_id for r in a.select("_batch_id").distinct().collect()]
     v = spark.read.option("multiLine", True).json(url("argent/avis_nlp_validation.json")).first()
     v = v.asDict() if v is not None else {}
     rho = v.get("spearman_sentiment_note")
+    # Compté par l'étape NLP : dernière analyse faite sur le texte, les règles et le modèle courants. Compter les _id
+    # présents laisserait passer des résultats périmés (ancien modèle, réanalyse en échec).
+    couverts = v.get("avis_a_jour") or 0
     couverture = couverts / n_a if n_a else 0
     return [
         ("nlp : validation calculée sur le lot argent courant", [v.get("_batch_id")] == lot_argent,
          f"validation {v.get('_batch_id')}, argent {lot_argent}"),
-        (f"nlp : au moins {COUVERTURE_NLP_MIN:.0%} des avis analysables analysés", couverture >= COUVERTURE_NLP_MIN,
+        (f"nlp : au moins {COUVERTURE_NLP_MIN:.0%} des avis analysables analysés et à jour", couverture >= COUVERTURE_NLP_MIN,
          f"{couverts}/{n_a} ({couverture:.1%})"),
         ("nlp : sentiment entre 1 et 5 étoiles", hors == 0, f"{hors} hors bornes"),
         (f"nlp : sentiment corrélé aux notes des habitants (Spearman >= {SPEARMAN_MIN})",
