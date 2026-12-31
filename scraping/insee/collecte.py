@@ -7,7 +7,7 @@ données filtrée (/melodi/data/<jeu>) : communes demandées par paquets, derni�
 sexes quand le jeu a cette dimension.
 
 Jeux (JEUX) : revenus et pauvreté (Filosofi 2023), population, activité et chômage, logement, diplômes
-(recensement 2023), équipements (BPE 2025).
+(recensement 2023), équipements (BPE 2025), population de 2017 (pour la croissance).
 
 Une ligne JSONL = une réponse de l'API telle que reçue (observations brutes) + jeu, niveau, codes demandés,
 filtres, date de collecte, lot. L'aplatissement et le choix des mesures se font à l'étape argent.
@@ -48,7 +48,8 @@ MAX_ERREURS_CONSECUTIVES = 5
 # Territoires par requête, selon le nombre d'observations par commune et par jeu (mesuré sur l'échantillon) : une
 # réponse sous MAX_RESULTATS évite la pagination ; 200 codes au plus (longueur de l'URL)
 CODES_PAR_REQUETE = {"DS_FILOSOFI_CC": 200, "DS_RP_POPULATION_PRINC": 200, "DS_RP_DIPLOMES_PRINC": 200,
-                     "DS_BPE": 100, "DS_RP_EMPLOI_LR_PRINC": 80, "DS_RP_LOGEMENT_PRINC": 80}
+                     "DS_BPE": 100, "DS_RP_EMPLOI_LR_PRINC": 80, "DS_RP_LOGEMENT_PRINC": 80,
+                     "DS_RP_POPULATION_2017": 200}
 PREFIXE_GEO = {"commune": "COM", "departement": "DEP", "region": "REG"}
 RE_CODES = re.compile(r'"(?:codes|communes)": \[([^\]]*)\]')
 RE_INCONNU = re.compile(r"Aucun territoire trouv\S* pour [A-Z]+-([0-9AB]+)")
@@ -68,7 +69,11 @@ JEUX = {
     "DS_RP_LOGEMENT_PRINC": {"TIME_PERIOD": "2023"},
     "DS_RP_DIPLOMES_PRINC": {"TIME_PERIOD": "2023", "SEX": "_T"},
     "DS_BPE": {"TIME_PERIOD": "2025"},
+    # Population totale au recensement de 2017, sur les communes actuelles : croissance 2017-2023
+    "DS_RP_POPULATION_2017": {"TIME_PERIOD": "2017", "SEX": "_T", "AGE": "_T"},
 }
+# Nom du jeu dans l'API quand il diffère du nôtre (même jeu, autre année)
+JEU_API = {"DS_RP_POPULATION_2017": "DS_RP_POPULATION_PRINC"}
 
 
 class Client:
@@ -132,7 +137,7 @@ def deja_collectees(fichier: Path) -> set[str]:
 
 def collecter(cli: Client, jeu: str, niveau: str, codes: list[str], out, batch_id: str) -> tuple[int, int]:
     """(observations, requêtes en échec) pour un paquet de codes géographiques, pages suivies."""
-    url, n, page = f"{API}/{jeu}", 0, 1
+    url, n, page = f"{API}/{JEU_API.get(jeu, jeu)}", 0, 1
     while True:
         params = ([("GEO", f"{PREFIXE_GEO[niveau]}-{c}") for c in codes] + list(JEUX[jeu].items())
                   + [("maxResult", MAX_RESULTATS), ("page", page)])
