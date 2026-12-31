@@ -15,7 +15,7 @@
  db/ovh.py envoyer  ───────────────▶  bronze/dvf/2022..2025.csv.gz, bronze/referentiel/communes.csv
                                         │  workflow PySpark « pipeline-prix »
                                         │   1. bronze_vers_argent  → argent/dvf/ (Parquet, une ligne par vente)
-                                        │   2. argent_vers_or      → or/indicateurs_prix/ (CSV)
+                                        │   2. argent_vers_or      → or/indicateurs_prix/, indicateurs_marche/, densite_ventes/ (CSV)
                                         │   3. controles           → or/controles/ (PASS/FAIL, échec = arrêt)
                                         ▼
                                       or/indicateurs_prix + or/controles ─────────▶ db/ovh.py recuperer
@@ -199,7 +199,7 @@ Puis, dans Data Platform : Workflows → `pipeline-prix` → **…** → **Run**
 `PASS — n/n contrôles OK (lot …)`, ou échoue et arrête le workflow.
 
 ```powershell
-.venv\Scripts\python db\ovh.py recuperer        # charge le lot or validé dans indicateurs_prix
+.venv\Scripts\python db\ovh.py recuperer        # charge le lot or validé (prix, marché, densité)
 .venv\Scripts\python db\check.py                # PASS attendu : indicateurs OVH = recalcul SQL local, 0 écart
 .venv\Scripts\streamlit run app\main.py         # sous la carte : « Indicateurs calculés sur OVHcloud Data Platform, lot … »
 ```

@@ -36,6 +36,7 @@ REQUETE_MUTATIONS = """
     SELECT m.id, m.date_mutation, m.type_local, m.nb_logements, m.hors_marche,
            m.prix_m2_douteux, m.prix_m2::float8 AS prix_m2,
            m.valeur_fonciere::float8 AS valeur_fonciere, m.surface_bati_m2::float8 AS surface_bati_m2,
+           m.nb_pieces,
            m.code_insee, c.code_departement, d.code_region
     FROM mutation_dvf m
     JOIN commune c ON c.code_insee = m.code_insee
@@ -93,6 +94,12 @@ def main():
     indicateurs = (agreger(ventes_retenues(mutations(spark, jdbc)))
                    .withColumn("_source", F.lit(SOURCE)).withColumn("_date_ingestion", F.current_timestamp())
                    .withColumn("_batch_id", F.lit(lot)).cache())
+    # Avant le TRUNCATE : une base au schéma ancien (colonnes absentes) resterait vide après l'échec de l'écriture
+    table = spark.read.format("jdbc").options(**jdbc).option("dbtable", "indicateurs_prix").load().columns
+    absentes = [c for c in indicateurs.columns if c not in table]
+    if absentes:
+        raise SystemExit(f"indicateurs_prix sans les colonnes {absentes} : appliquer db/postgres/schema.sql "
+                         "(fait par python db/load_postgres.py), puis relancer")
     # truncate : la table (clé primaire, contraintes) est gardée, seules les lignes sont remplacées
     (indicateurs.write.format("jdbc").options(**jdbc).option("dbtable", "indicateurs_prix")
      .option("truncate", "true").mode("overwrite").save())

@@ -2,7 +2,7 @@
 Pipeline prix, étape 3 : contrôles PASS/FAIL des couches argent et or. Échoue (exception) si un contrôle échoue :
 le workflow s'arrête en erreur et db/ovh.py refuse de charger un lot or non validé.
 
-Entrée  : bronze/dvf/<année>.csv.gz, argent/dvf/, or/indicateurs_prix/
+Entrée  : bronze/dvf/<année>.csv.gz, argent/dvf/, or/indicateurs_prix/, or/indicateurs_marche/, or/densite_ventes/
 Sortie  : or/controles/ (un CSV : controle, ok, detail, _batch_id = lot or contrôlé)
 
 Le recalcul indépendant des médianes (SQL pur, toutes zones) est fait en local par db/check.py après
@@ -126,11 +126,45 @@ def controles_or(spark, url):
     ]
 
 
+def controles_marche(spark, url, lots_prix):
+    m = spark.read.csv(url("or/indicateurs_marche"), header=True, inferSchema=True)
+    d = spark.read.csv(url("or/densite_ventes"), header=True, inferSchema=True)
+    ind = spark.read.csv(url("or/indicateurs_prix"), header=True, inferSchema=True)
+    lots = {r._batch_id for df in (m, d) for r in df.select("_batch_id").distinct().collect()}
+    comptes = ["nb_ventes_logements", "nb_ventes_neuf", "nb_ventes_locaux", "nb_ventes_terrains"]
+    totaux = {(r.periode, r.niveau_geo): tuple(r[c] for c in comptes) for r in
+              m.groupBy("periode", "niveau_geo").agg(*[F.sum(c).alias(c) for c in comptes]).collect()}
+    par_annee = [{totaux.get((a, n)) for n in ("commune", "departement", "region")} for a in annees()]
+    mailles = {r.periode: r.n for r in d.groupBy("periode").agg(F.sum("nb_ventes").alias("n")).collect()}
+    region = {a: totaux.get((a, "region")) or (0, 0, 0, 0) for a in annees()}
+    incoherents = m.filter(
+        (F.col("nb_ventes_neuf") > F.col("nb_ventes_logements"))
+        | ((F.col("nb_ventes_locaux") > 0) != F.col("prix_m2_locaux").isNotNull())
+        | ((F.col("nb_ventes_terrains") > 0) != F.col("prix_m2_terrains").isNotNull())
+        | ~F.coalesce(F.col("prix_m2_locaux").between(100, 30_000), F.lit(True))
+        | ~F.coalesce(F.col("prix_m2_terrains").between(5, 3_000), F.lit(True))).count()
+    nb_t = [F.col(f"nb_t{t}") for t in range(1, 6)]
+    pieces = ind.filter((sum(nb_t[1:], nb_t[0]) > F.col("nb_ventes")) | F.greatest(
+        *[((F.col(f"nb_t{t}") > 0) != F.col(f"prix_m2_t{t}").isNotNull()).cast("int") for t in range(1, 6)]).eqNullSafe(1)
+    ).count()
+    return [
+        ("or marché : même lot que les prix", lots == set(lots_prix), str(sorted(map(str, lots)))),
+        ("or marché : mêmes totaux aux 3 échelles, chaque année",
+         all(len(t) == 1 and None not in t for t in par_annee), f"logements, neuf, locaux, terrains : {region}"),
+        ("or marché : comptes, prix et bornes cohérents", incoherents == 0, f"{incoherents} zones incohérentes"),
+        ("or marché : du neuf, des locaux et des terrains chaque année", all(all(v) for v in region.values()), ""),
+        ("or prix : ventes par nombre de pièces cohérentes", pieces == 0, f"{pieces} zones incohérentes"),
+        ("or densité : au moins 95 % des ventes de logements placées, jamais plus que le total",
+         all(0.95 * region[a][0] <= mailles.get(a, 0) <= region[a][0] and region[a][0] for a in annees()),
+         f"{mailles}"),
+    ]
+
+
 def executer():
     spark, url = contexte(ETAPE)
     resultats = controles_argent(spark, url)
     lots, resultats_or = controles_or(spark, url)
-    resultats += resultats_or
+    resultats += resultats_or + controles_marche(spark, url, lots)
     for nom, ok, detail in resultats:
         journal(f"{'PASS' if ok else 'FAIL'}  {nom}  ({detail})")
     lot = lots[0] if len(lots) == 1 else "incoherent"

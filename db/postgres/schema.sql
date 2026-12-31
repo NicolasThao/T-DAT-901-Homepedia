@@ -84,6 +84,48 @@ ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_d9 double precisio
 ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS valeur_mediane double precision;
 ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS surface_mediane double precision;
 ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS _batch_id text;
+-- Par nombre de pièces (2026-12-31) : mêmes ventes que prix_m2_median ; t5 = 5 pièces et plus. Médiane NULL sans vente.
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_t1 double precision;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_t2 double precision;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_t3 double precision;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_t4 double precision;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS prix_m2_t5 double precision;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS nb_t1 integer;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS nb_t2 integer;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS nb_t3 integer;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS nb_t4 integer;
+ALTER TABLE indicateurs_prix ADD COLUMN IF NOT EXISTS nb_t5 integer;
+
+-- Marché hors prix des logements (2026-12-31), écrit par pipelines/prix/argent_vers_or.py, chargé par db/ovh.py
+-- recuperer avec indicateurs_prix (même lot). Définitions des ventes : en-tête de argent_vers_or.py.
+-- prix_m2_locaux : commerces, bureaux et industrie réunis (une seule catégorie dans DVF).
+CREATE TABLE IF NOT EXISTS indicateurs_marche (
+    niveau_geo           text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
+    code_geo             varchar(5) NOT NULL,
+    periode              integer NOT NULL,
+    nb_ventes_logements  integer NOT NULL,
+    nb_ventes_neuf       integer NOT NULL,               -- en l'état futur d'achèvement, comprises dans les précédentes
+    nb_ventes_locaux     integer NOT NULL,
+    prix_m2_locaux       double precision,
+    nb_ventes_terrains   integer NOT NULL,
+    prix_m2_terrains     double precision,
+    _source              text NOT NULL,
+    _date_ingestion      timestamptz NOT NULL,
+    _batch_id            text NOT NULL,
+    PRIMARY KEY (niveau_geo, code_geo, periode)
+);
+
+-- Carte de chaleur : ventes de logements par maille de 0,02° (centre de la maille) et par année, même lot
+CREATE TABLE IF NOT EXISTS densite_ventes (
+    periode          integer NOT NULL,
+    lon              double precision NOT NULL,
+    lat              double precision NOT NULL,
+    nb_ventes        integer NOT NULL,
+    _source          text NOT NULL,
+    _date_ingestion  timestamptz NOT NULL,
+    _batch_id        text NOT NULL,
+    PRIMARY KEY (periode, lon, lat)
+);
 
 -- Notes des habitants (domaine avis, 2026-12-02) : notes agrégées affichées par villes-en-france.fr, par commune,
 -- puis par département et région (moyennes pondérées par le nombre d'avis, calculées au chargement).
@@ -199,6 +241,32 @@ CREATE TABLE IF NOT EXISTS indicateurs_socio_eco (
     PRIMARY KEY (niveau_geo, code_geo)
 );
 
+-- Parc de logements (2026-12-31), écrit par db/load_logement.py : DPE de l'ADEME (depuis juillet 2021, logements
+-- diagnostiqués seulement) et exposition des maisons aux argiles (SDES 2021, zonage BRGM 2019, métropole seulement).
+-- Parts entre 0 et 1, NULL sous 20 logements. Commune entière ET arrondissements pour Paris, Lyon et Marseille.
+CREATE TABLE IF NOT EXISTS indicateurs_logement (
+    niveau_geo            text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
+    code_geo              varchar(5) NOT NULL,
+    nb_dpe                integer,
+    nb_passoires          integer,                       -- étiquettes F et G
+    nb_maisons            integer,
+    nb_maisons_argiles    integer,                       -- exposition moyenne ou forte
+    part_passoires        double precision,
+    part_maisons_argiles  double precision,
+    _source               text NOT NULL,
+    _date_ingestion       timestamptz NOT NULL,
+    _batch_id             text NOT NULL,
+    PRIMARY KEY (niveau_geo, code_geo)
+);
+
+-- Surface des zones, pour la densité des ventes et de la population
+ALTER TABLE commune     ADD COLUMN IF NOT EXISTS surface_km2 double precision
+    GENERATED ALWAYS AS (ST_Area(contour::geography) / 1e6) STORED;
+ALTER TABLE departement ADD COLUMN IF NOT EXISTS surface_km2 double precision
+    GENERATED ALWAYS AS (ST_Area(contour::geography) / 1e6) STORED;
+ALTER TABLE region      ADD COLUMN IF NOT EXISTS surface_km2 double precision
+    GENERATED ALWAYS AS (ST_Area(contour::geography) / 1e6) STORED;
+
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque
@@ -309,3 +377,76 @@ CREATE INDEX IF NOT EXISTS idx_annonce_commune  ON annonce (code_insee);
 CREATE INDEX IF NOT EXISTS idx_annonce_type     ON annonce (type_bien);
 CREATE INDEX IF NOT EXISTS idx_annonce_agence   ON annonce (agence_id);
 CREATE INDEX IF NOT EXISTS idx_annonce_position ON annonce USING gist (position);
+
+-- Annonces à rénover (2026-12-31) : travaux annoncés dans la description (db/load_postgres.py). NULL hors logement.
+ALTER TABLE annonce ADD COLUMN IF NOT EXISTS a_renover boolean;
+
+-- ---------------------------------------------------------------------------
+-- Croisements (2026-12-31) : vues, donc toujours à jour des tables chargées. DROP + CREATE : une vue ne peut pas
+-- changer de colonnes avec CREATE OR REPLACE.
+-- ---------------------------------------------------------------------------
+DROP VIEW IF EXISTS criteres_franchises;
+DROP VIEW IF EXISTS indicateurs_zone;
+DROP VIEW IF EXISTS indicateurs_annonces;
+
+-- Part des annonces à rénover, par région seulement : 500 annonces, trop peu pour une commune ou un département
+CREATE VIEW indicateurs_annonces AS
+SELECT d.code_region AS code_geo, count(a.a_renover) AS nb_annonces,
+       count(*) FILTER (WHERE a.a_renover) AS nb_a_renover,
+       CASE WHEN count(a.a_renover) >= 20 THEN avg(a.a_renover::int)::float8 END AS part_a_renover
+FROM annonce a JOIN commune c USING (code_insee) JOIN departement d ON d.code_departement = c.code_departement
+GROUP BY 1;
+
+-- Une ligne par zone, dernière année de ventes : tous les indicateurs côte à côte.
+-- Arrondissements de Paris, Lyon, Marseille : l'INSEE et le SDES ne publient que la commune entière. L'arrondissement
+-- reprend ses taux (chômage, niveau de vie, pauvreté, argiles ; taux_commune_entiere = vrai) ; sa population est
+-- celle du référentiel (geo.api.gouv.fr). effort_annees : prix médian d'un bien / niveau de vie médian annuel.
+CREATE VIEW indicateurs_zone AS
+WITH zone AS (
+    SELECT 'commune' AS niveau_geo, code_insee::text AS code_geo, nom, code_commune_parent::text AS code_parent, surface_km2,
+           CASE WHEN code_commune_parent IS NOT NULL THEN population END AS population_arrondissement
+    FROM commune
+    UNION ALL SELECT 'departement', code_departement, nom, NULL, surface_km2, NULL FROM departement
+    UNION ALL SELECT 'region', code_region, nom, NULL, surface_km2, NULL FROM region
+), annee AS (SELECT max(periode) AS periode FROM indicateurs_prix)
+SELECT z.niveau_geo, z.code_geo, z.nom, annee.periode, z.surface_km2,
+       p.nb_ventes, p.prix_m2_median, p.valeur_mediane,
+       coalesce(maisons.nb_ventes, 0)::float8 / p.nb_ventes AS part_maisons,
+       m.nb_ventes_logements, m.nb_ventes_logements / nullif(z.surface_km2, 0) AS ventes_km2,
+       m.nb_ventes_neuf::float8 / nullif(m.nb_ventes_logements, 0) AS part_neuf,
+       m.nb_ventes_locaux, m.prix_m2_locaux, m.nb_ventes_terrains, m.prix_m2_terrains,
+       coalesce(s.population, z.population_arrondissement) AS population,
+       coalesce(s.population, z.population_arrondissement) / nullif(z.surface_km2, 0) AS habitants_km2,
+       1000 * m.nb_ventes_logements / nullif(coalesce(s.population, z.population_arrondissement), 0) AS ventes_1000hab,
+       coalesce(s.taux_chomage, sp.taux_chomage) AS taux_chomage,
+       coalesce(s.niveau_vie_median, sp.niveau_vie_median) AS niveau_vie_median,
+       coalesce(s.taux_pauvrete, sp.taux_pauvrete) AS taux_pauvrete,
+       (z.code_parent IS NOT NULL) AS taux_commune_entiere,
+       p.valeur_mediane / nullif(coalesce(s.niveau_vie_median, sp.niveau_vie_median), 0) AS effort_annees,
+       l.nb_dpe, l.part_passoires, l.nb_maisons,
+       coalesce(l.part_maisons_argiles, lp.part_maisons_argiles) AS part_maisons_argiles
+FROM zone z CROSS JOIN annee
+LEFT JOIN indicateurs_prix p ON (p.niveau_geo, p.code_geo, p.periode, p.type_local)
+                              = (z.niveau_geo, z.code_geo, annee.periode, 'Tous')
+LEFT JOIN indicateurs_prix maisons ON (maisons.niveau_geo, maisons.code_geo, maisons.periode, maisons.type_local)
+                                    = (z.niveau_geo, z.code_geo, annee.periode, 'Maison')
+LEFT JOIN indicateurs_marche m ON (m.niveau_geo, m.code_geo, m.periode) = (z.niveau_geo, z.code_geo, annee.periode)
+LEFT JOIN indicateurs_socio_eco s ON (s.niveau_geo, s.code_geo) = (z.niveau_geo, z.code_geo)
+LEFT JOIN indicateurs_socio_eco sp ON sp.niveau_geo = 'commune' AND sp.code_geo = z.code_parent
+LEFT JOIN indicateurs_logement l ON (l.niveau_geo, l.code_geo) = (z.niveau_geo, z.code_geo)
+LEFT JOIN indicateurs_logement lp ON lp.niveau_geo = 'commune' AND lp.code_geo = z.code_parent;
+
+-- Base du score franchises : critères du deck ramenés entre 0 et 1 par rang au sein de l'échelle (insensible aux valeurs
+-- extrêmes), 1 = favorable à une implantation. L'app fait la somme pondérée : les poids sont choisis par l'utilisateur.
+-- Paris, Lyon et Marseille : par arrondissement. Zones sans l'un des critères exclues ; communes d'au moins 2 000 habitants et 5 ventes de locaux d'activité.
+CREATE VIEW criteres_franchises AS
+SELECT niveau_geo, code_geo, nom, population, niveau_vie_median, ventes_1000hab, prix_m2_locaux, nb_ventes_locaux,
+       part_maisons_argiles,
+       percent_rank() OVER (PARTITION BY niveau_geo ORDER BY population)                AS critere_population,
+       percent_rank() OVER (PARTITION BY niveau_geo ORDER BY niveau_vie_median)         AS critere_niveau_vie,
+       percent_rank() OVER (PARTITION BY niveau_geo ORDER BY ventes_1000hab)            AS critere_dynamisme,
+       percent_rank() OVER (PARTITION BY niveau_geo ORDER BY prix_m2_locaux DESC)       AS critere_cout_locaux,
+       percent_rank() OVER (PARTITION BY niveau_geo ORDER BY part_maisons_argiles DESC) AS critere_argiles
+FROM indicateurs_zone
+WHERE population >= 2000 AND nb_ventes_locaux >= 5 AND niveau_vie_median IS NOT NULL AND ventes_1000hab IS NOT NULL
+  AND part_maisons_argiles IS NOT NULL;
