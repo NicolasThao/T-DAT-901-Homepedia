@@ -74,6 +74,23 @@ def mention(cle, tab):
     return EXEMPLE if cle in tab.exemples else ""
 
 
+def bulle(titre, texte, lecture, cote=""):
+    """Bulle « ? » d'un bloc HTML, au survol, au clavier et au toucher. `cote` : "up" l'ouvre au-dessus, "r" vers la gauche."""
+    return (f'<span class="tip {cote}"><button type="button" aria-label="Explication : {escape(titre)}">?</button>'
+            f'<span class="bub" role="tooltip"><em>{escape(titre)}</em>{escape(texte)}<em>{escape(lecture)}</em></span></span>')
+
+
+def bulle_indicateur(cle, cote=""):
+    i = indicateurs.PAR_CLE[cle]
+    return bulle(i.nom, i.definition, i.lecture, cote)
+
+
+def aide(cle):
+    """La même explication, pour le paramètre `help` d'un élément Streamlit."""
+    i = indicateurs.PAR_CLE[cle]
+    return f"**{i.nom}**  \n{i.definition}\n\n{i.lecture}"
+
+
 def image_zone(zone, couleur="#FFFFFF"):
     """Silhouette de la zone, en image (st.html retire les balises svg)."""
     x, y, largeur, hauteur = cadre([zone])

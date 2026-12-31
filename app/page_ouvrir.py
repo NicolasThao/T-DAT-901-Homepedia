@@ -6,11 +6,13 @@ import streamlit as st
 
 from carte_svg import carte
 from indicateurs import nombre
-from interface import (EXEMPLE, MAX_SELECTION, RAMPE, couleurs_par_classe, garder, ouvrir_fiche, selection,
+from interface import (EXEMPLE, MAX_SELECTION, RAMPE, aide, bulle, couleurs_par_classe, garder, ouvrir_fiche, selection,
                        tableau, zones)
 from scores import ACTIVITES, CRITERES, HORS_BUDGET, POIDS, classement
 
 BUDGET = 3000
+SCORE = bulle("Score sur 100", "Il résume vos six critères, chacun pesant selon l’importance que vous lui donnez.",
+              "100 : la zone est la meilleure de France sur tout ce qui compte pour vous. 50 : elle est dans la moyenne.")
 tab = tableau("departement")
 deps = tab.valeurs
 
@@ -52,7 +54,7 @@ with col_criteres, st.container(key="criteres"):
     st.html("<h2>Ce qui compte pour vous</h2>")
     st.button("Réglages conseillés", type="tertiary", on_click=tout_remettre)
     poids = [st.select_slider(nom + (" :gray[(exemple)]" if cle in tab.exemples else ""), range(len(POIDS)),
-                              format_func=POIDS.__getitem__, key=f"poids_{cle}", persist_state="session")
+                              format_func=POIDS.__getitem__, key=f"poids_{cle}", persist_state="session", help=aide(cle))
              for cle, nom, *_ in CRITERES]
     st.divider()
     budget = st.slider("Budget maximal du local" + (" :gray[(exemple)]" if "local" in tab.exemples else ""),
@@ -92,7 +94,7 @@ with col_carte, st.container(key="fond_carte"):
 
 with col_liste, st.container(key="classement"):
     with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute", key="tete_liste"):
-        st.html(f"<h2>Vos {len(retenus)} zones {EXEMPLE if fictifs else ''}</h2>", width="content")
+        st.html(f"<h2>Vos {len(retenus)} zones {SCORE} {EXEMPLE if fictifs else ''}</h2>", width="content")
         st.button("Garder les 3 premières", type="primary", on_click=garder_les_premiers, disabled=not premiers)
     with st.container(height=760, border=False, gap=None, key="liste"):
         for code, z in retenus.iterrows():

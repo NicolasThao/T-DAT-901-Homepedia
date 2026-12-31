@@ -249,6 +249,53 @@ def test_carte_raison_de_l_absence(sans_menu, monkeypatch, cle, code, dvf):
     assert ("Alsace" in app.info[0].value) == dvf
 
 
+# --- Explications des indicateurs --------------------------------------------------------------------
+
+def explique(cle, texte_affiche):
+    i = indicateurs.PAR_CLE[cle]
+    return i.definition in texte_affiche and i.lecture in texte_affiche
+
+
+def test_fiche_une_bulle_par_indicateur():
+    _, html = ecran("fiche", departement_courant="34")
+    chiffres = html[html.index('class="colonnes"'):]
+    assert chiffres.count('role="tooltip"') == len(CLES) and all(explique(c, chiffres) for c in CLES)
+
+
+def test_comparer_et_carte_expliquent_chaque_indicateur(sans_menu):
+    _, html = ecran("comparer", selection=["34", "75"], distinguer=False)
+    assert all(explique(c, html) for c in CLES)
+    assert explique("eff", ecran("carte", indicateur_carte="eff")[1])
+
+
+def test_ouvrir_explique_criteres_et_score():
+    app, html = ecran("ouvrir")
+    assert all(explique(c, app.select_slider(key=f"poids_{c}").help) for c, *_ in scores.CRITERES)
+    assert "Score sur 100" in html
+
+
+def test_donnees_explique_les_deux_indicateurs(sans_menu):
+    _, html = ecran("donnees", croiser_x="local", croiser_y="nv", filtre_region=None, filtre_prix=10_000, filtre_pop=0, profil=None)
+    assert explique("local", html) and explique("nv", html)
+
+
+def test_agir_explique_et_donne_le_seuil():
+    app, html = ecran("agir", departement_courant="34")
+    df = indicateurs.tableau("commune", "34").valeurs
+    for c, *_ in scores.FRAGILITES:
+        aide = app.checkbox(key=f"fragilite_{c}").help
+        seuil = texte(c, df[c].quantile(scores.SEUIL_FRAGILE))
+        assert explique(c, aide) and f"à partir de {seuil}" in aide and explique(c, html)
+
+
+def test_agir_decocher_un_indicateur():
+    app, _ = ecran("agir", departement_courant="34")
+    for c, *_ in scores.FRAGILITES:
+        app.checkbox(key=f"fragilite_{c}").uncheck()
+    app.run()
+    assert not app.exception and "Cochez au moins un indicateur" in " ".join(h.proto.body for h in app.get("html"))
+
+
 @pytest.mark.parametrize("nom", ["ouvrir", "carte", "fiche", "comparer", "agir", "donnees"])
 def test_carte_et_ecrans_sans_aucun_prix(sans_menu, monkeypatch, nom):
     """Prix pas encore calculés : les écrans s'affichent quand même."""
