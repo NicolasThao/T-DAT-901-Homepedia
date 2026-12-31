@@ -31,7 +31,7 @@ from pyspark.sql import types as T
 
 ETAPE = "socio_eco_bronze_vers_argent"
 JEUX = ["DS_FILOSOFI_CC", "DS_RP_POPULATION_PRINC", "DS_RP_EMPLOI_LR_PRINC", "DS_RP_LOGEMENT_PRINC",
-        "DS_RP_DIPLOMES_PRINC", "DS_BPE"]  # mêmes clés que scraping/insee/collecte.py
+        "DS_RP_DIPLOMES_PRINC", "DS_BPE", "DS_RP_POPULATION_2017"]  # mêmes clés que scraping/insee/collecte.py
 NIVEAUX_SUPRA = ["departement", "region"]
 NIVEAU = {"COM": "commune", "DEP": "departement", "REG": "region"}
 

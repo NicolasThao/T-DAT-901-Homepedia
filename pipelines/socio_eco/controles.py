@@ -10,6 +10,9 @@ Seuils fixés avant de regarder les résultats :
   voulu, elle ne doit pas être chargée) ; chaque jeu couvre au moins 99 % des communes qui ont une population ;
 - au plus 1 % d'observations communales hors référentiel ;
 - population de la France entre 66 et 70 millions (double compte, ex. Paris et ses arrondissements, ou trou) ;
+- croissance annuelle 2017-2023 : entre 0 et 1 % pour la France ; NULL pour les communes séparées depuis 2017 ; plus de
+  10 % par an en plus ou en moins pour au plus 1 commune sur 1 000 parmi celles d'au moins 2 000 habitants (seuil de
+  0 commune au départ, relevé le 31/12/2026 : Bezannes, 2 121 à 5 039 habitants à périmètre constant, est un cas réel) ;
 - corrélation de Spearman >= 0,4 entre niveau de vie médian et part de diplômés du supérieur des communes (0,71
   mesuré sur l'échantillon du 03/12/2026) : sinon les mesures sont mal appariées.
 
@@ -25,12 +28,14 @@ from pyspark.sql import functions as F
 
 ETAPE = "socio_eco_controles"
 JEUX = ["DS_FILOSOFI_CC", "DS_RP_POPULATION_PRINC", "DS_RP_EMPLOI_LR_PRINC", "DS_RP_LOGEMENT_PRINC",
-        "DS_RP_DIPLOMES_PRINC", "DS_BPE"]
+        "DS_RP_DIPLOMES_PRINC", "DS_BPE", "DS_RP_POPULATION_2017"]
 COUVERTURE_MIN = 0.99
 PART_MAX_HORS_REFERENTIEL = 0.01
 POPULATION_FRANCE = (66e6, 70e6)
 SPEARMAN_MIN = 0.4
 SEUIL_POPULATION = 200  # même valeur que argent_vers_or.py
+CROISSANCE_FRANCE = (0, 0.01)  # par an
+CROISSANCE_MAX, PART_MAX_CROISSANCE = 0.10, 0.001  # par an ; communes d'au moins 2 000 habitants
 NIVEAU_VIE = (8000, 100000)  # euros par an
 NEGATIVES_PAR_DEFINITION = ["S_DIR_TAX_DI"]  # Filosofi : impôts directs, retranchés du revenu disponible
 
@@ -103,7 +108,7 @@ def controles_argent(spark, url):
     part_hors = r.hors_ref / r.n_com if r.n_com else 1
     return [
         ("argent : un seul lot", r.lots == 1, f"{r.lots} lots"),
-        ("argent : les 6 jeux présents", set(JEUX) <= set(jeux), f"{jeux}"),
+        (f"argent : les {len(JEUX)} jeux présents", set(JEUX) <= set(jeux), f"{jeux}"),
         ("argent : observation unique (jeu, territoire, dimensions)", r.uniques == r.n, f"{r.uniques} / {r.n}"),
         ("argent : niveau géographique reconnu", r.sans_niveau == 0, f"{r.sans_niveau} sans niveau"),
         (f"argent : au plus {PART_MAX_HORS_REFERENTIEL:.0%} d'observations communales hors référentiel",
@@ -148,12 +153,31 @@ def controles_or(spark, url):
     rho = (com.select(rang("niveau_vie_median").alias("a"), rang("part_diplome_sup").alias("b"))
            .agg(F.corr("a", "b")).first()[0])
     p_fr = pop.get("commune") or 0
+    # France recalculée depuis l'argent : la population de 2017 n'est pas dans l'or
+    a_2017 = spark.read.parquet(url("argent/insee")).filter(
+        (F.col("jeu") == "DS_RP_POPULATION_2017") & (F.col("niveau_geo") == "commune") & ~F.col("hors_referentiel"))
+    p_2017 = a_2017.agg(F.sum("valeur")).first()[0] or 0
+    separees = a_2017.filter(F.col("statut").isin("W", "K")).select("code_geo")
+    n_separees = separees.count()
+    separees_avec = (ind.filter((F.col("niveau_geo") == "commune") & F.col("croissance_population").isNotNull())
+                     .join(separees, "code_geo", "left_semi").count())
+    croissance = (p_fr / p_2017) ** (1 / 6) - 1 if p_2017 else None
+    grandes = ind.filter((F.col("niveau_geo") == "commune") & (F.col("population") >= 2000)
+                         & F.col("croissance_population").isNotNull())
+    n_grandes, hors_croissance = grandes.count(), grandes.filter(F.abs("croissance_population") > CROISSANCE_MAX).count()
     return lots, [
         ("or : un seul lot", len(lots) == 1, ", ".join(map(str, lots))),
         ("or : même population aux trois échelles", pop.get("commune") == pop.get("departement") == pop.get("region"),
          f"{pop}"),
         (f"or : population de la France entre {POPULATION_FRANCE[0] / 1e6:.0f} et {POPULATION_FRANCE[1] / 1e6:.0f} M",
          POPULATION_FRANCE[0] <= p_fr <= POPULATION_FRANCE[1], f"{p_fr:,.0f}"),
+        ("or : croissance annuelle 2017-2023 de la France plausible",
+         croissance is not None and CROISSANCE_FRANCE[0] <= croissance <= CROISSANCE_FRANCE[1],
+         f"{croissance:.3%} par an" if croissance is not None else "n/a"),
+        ("or : pas de croissance pour les communes séparées depuis 2017", n_separees > 0 and separees_avec == 0,
+         f"{n_separees} communes, {separees_avec} avec une croissance"),
+        (f"or : croissance sous {CROISSANCE_MAX:.0%} par an, sauf 1 commune de 2 000 habitants sur 1 000",
+         n_grandes > 0 and hors_croissance <= PART_MAX_CROISSANCE * n_grandes, f"{hors_croissance} / {n_grandes}"),
         ("or : parts et taux entre 0 et 1", hors_parts == 0, f"{hors_parts} zones hors bornes"),
         ("or : équipements positifs", hors_eq == 0, f"{hors_eq} zones"),
         (f"or : niveau de vie médian entre {NIVEAU_VIE[0]} et {NIVEAU_VIE[1]} €", hors_nv == 0, f"{hors_nv} zones"),

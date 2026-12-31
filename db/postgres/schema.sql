@@ -267,6 +267,9 @@ ALTER TABLE departement ADD COLUMN IF NOT EXISTS surface_km2 double precision
 ALTER TABLE region      ADD COLUMN IF NOT EXISTS surface_km2 double precision
     GENERATED ALWAYS AS (ST_Area(contour::geography) / 1e6) STORED;
 
+-- Évolution annuelle moyenne de la population de 2017 à 2023, communes actuelles (2026-12-31) ; 0,01 = +1 % par an
+ALTER TABLE indicateurs_socio_eco ADD COLUMN IF NOT EXISTS croissance_population double precision;
+
 -- ---------------------------------------------------------------------------
 -- Transactions DVF (une ligne par mutation, après dédoublonnage des lots)
 -- Une mutation = un acte = une valeur foncière. Le CSV répète cette valeur sur chaque
@@ -412,7 +415,7 @@ FROM dep GROUP BY code_region;
 
 -- Une ligne par zone, dernière année de ventes : tous les indicateurs côte à côte.
 -- Arrondissements de Paris, Lyon, Marseille : l'INSEE et le SDES ne publient que la commune entière. L'arrondissement
--- reprend ses taux (chômage, niveau de vie, pauvreté, argiles ; taux_commune_entiere = vrai) ; sa population est
+-- reprend ses taux (croissance, chômage, niveau de vie, pauvreté, argiles ; taux_commune_entiere = vrai) ; sa population est
 -- celle du référentiel (geo.api.gouv.fr). effort_annees : prix médian d'un bien / niveau de vie médian annuel.
 CREATE VIEW indicateurs_zone AS
 WITH zone AS (
@@ -431,6 +434,7 @@ SELECT z.niveau_geo, z.code_geo, z.nom, annee.periode, z.surface_km2,
        coalesce(s.population, z.population_arrondissement) AS population,
        coalesce(s.population, z.population_arrondissement) / nullif(z.surface_km2, 0) AS habitants_km2,
        1000 * m.nb_ventes_logements / nullif(coalesce(s.population, z.population_arrondissement), 0) AS ventes_1000hab,
+       coalesce(s.croissance_population, sp.croissance_population) AS croissance_population,
        coalesce(s.taux_chomage, sp.taux_chomage) AS taux_chomage,
        coalesce(s.niveau_vie_median, sp.niveau_vie_median) AS niveau_vie_median,
        coalesce(s.taux_pauvrete, sp.taux_pauvrete) AS taux_pauvrete,

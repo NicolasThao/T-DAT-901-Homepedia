@@ -15,6 +15,9 @@ Indicateurs :
   au sens du recensement), taux_activite (actifs / 15-64 ans), part_proprietaires, part_hlm (des résidences
   principales), part_vacants, part_res_secondaires (des logements), part_diplome_sup, part_sans_diplome (des
   15 ans ou plus non scolarisés) ;
+- croissance_population : évolution annuelle moyenne de 2017 à 2023, communes actuelles (0,01 = +1 % par an) ;
+  NULL pour une commune séparée depuis 2017 (statut INSEE W : compte aussi une autre commune, K : comptée dans une
+  autre) : Troarn et Sannerville, par exemple. Leurs habitants restent dans les sommes des départements et régions ;
 - équipements pour 1 000 habitants (BPE 2025) : total, commerces, santé et action sociale, enseignement ;
 - revenus (Filosofi 2023) : niveau_vie_median, taux_pauvrete, tels que publiés par l'INSEE à chaque niveau
   (une médiane ne s'additionne pas) ; NULL sous secret statistique.
@@ -39,12 +42,14 @@ from pyspark.sql import functions as F
 ETAPE = "socio_eco_argent_vers_or"
 SEUIL_POPULATION = 200
 COUVERTURE_MIN = 0.99
+ANNEES_CROISSANCE = 2023 - 2017
 DIMENSIONS_NEUTRES = ["FREQ", "TIME_PERIOD", "UNIT_MEASURE", "UNIT_MULT"]
 
 # cellule -> (jeu, dimensions imposées)
 LOG = {"RP_MEASURE": "DWELLINGS"}
 CELLULES = {
     "population": ("DS_RP_POPULATION_PRINC", {"RP_MEASURE": "POP", "AGE": "_T"}),
+    "population_2017": ("DS_RP_POPULATION_2017", {"RP_MEASURE": "POP", "AGE": "_T"}),
     "pop_moins_20": ("DS_RP_POPULATION_PRINC", {"RP_MEASURE": "POP", "AGE": "Y_LT20"}),
     "pop_65_plus": ("DS_RP_POPULATION_PRINC", {"RP_MEASURE": "POP", "AGE": "Y_GE65"}),
     "pop_15_64": ("DS_RP_EMPLOI_LR_PRINC", {"RP_MEASURE": "POP", "AGE": "Y15T64", "EMPSTA_ENQ": "_T"}),
@@ -173,7 +178,8 @@ def larges(g):
 
 
 def taux(df, fiable):
-    return [F.when(fiable & (F.col(d) > 0), F.round(F.col(n) / F.col(d) * m, 4)).alias(t)
+    croissance = F.pow(F.col("population") / F.col("base_croissance"), F.lit(1 / ANNEES_CROISSANCE)) - 1
+    return [F.when(fiable & (F.col("base_croissance") > 0), F.round(croissance, 5)).alias("croissance_population")] + [F.when(fiable & (F.col(d) > 0), F.round(F.col(n) / F.col(d) * m, 4)).alias(t)
             for t, (n, d, m) in TAUX.items()]
 
 
@@ -185,6 +191,10 @@ def indicateurs(spark, url, argent):
     # BPE : une commune présente dans la BPE sans un domaine n'a aucun équipement de ce domaine
     com = com.select(*[F.when(F.col("nb_equipements").isNotNull() & F.col(c).isNull(), F.lit(0.0))
                        .otherwise(F.col(c)).alias(c) if c in EQUIPEMENTS[1:] else F.col(c) for c in com.columns])
+    separees = (argent.filter((F.col("jeu") == "DS_RP_POPULATION_2017") & F.col("statut").isin("W", "K"))
+                .select("code_geo", F.lit(True).alias("separee")))
+    com = (com.join(separees, "code_geo", "left")
+           .withColumn("base_croissance", F.when(F.col("separee").isNull(), F.col("population_2017"))).drop("separee"))
     com = com.withColumn("nb_communes", F.lit(1)).withColumn("couverture", F.lit(1.0))
     sorties = [com.select("*", *taux(com, F.col("population") >= SEUIL_POPULATION))]
 
@@ -195,11 +205,12 @@ def indicateurs(spark, url, argent):
              .agg(*[F.sum(c).alias(c) for c in EFFECTIFS], F.count(F.lit(1)).alias("nb_communes"))
              .join(ref, "code_geo", "left")
              .withColumn("couverture", F.round(F.col("nb_communes") / F.col("nb_ref"), 4)).drop("nb_ref")
-             .withColumn("niveau_geo", F.lit(niveau))
+             .withColumn("niveau_geo", F.lit(niveau)).withColumn("base_croissance", F.col("population_2017"))
              .join(filosofi_supra.filter(F.col("niveau_geo") == niveau).drop("niveau_geo"), "code_geo", "left"))
         sorties.append(a.select("*", *taux(a, F.col("couverture") >= COUVERTURE_MIN)))
 
-    colonnes = (["niveau_geo", "code_geo", "nb_communes", "couverture"] + SORTIE_EFFECTIFS + list(TAUX)
+    colonnes = (["niveau_geo", "code_geo", "nb_communes", "couverture"] + SORTIE_EFFECTIFS
+                + ["croissance_population"] + list(TAUX)
                 + FILOSOFI)
     res = sorties[0].select(*colonnes)
     for s in sorties[1:]:

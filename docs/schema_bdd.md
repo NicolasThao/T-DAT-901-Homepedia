@@ -297,6 +297,7 @@ Règles de standardisation (appliquées par l'étape argent) :
 |---|---|---|---|
 | `indicateurs_prix` (ajout) | zone, type, année | `prix_m2_t1` à `t5`, `nb_t1` à `t5` (5 = 5 pièces et plus) | `pipelines/prix/`, puis `db/ovh.py recuperer` |
 | `indicateurs_marche` | zone, année | ventes de logements et part du neuf, locaux d'activité, terrains à bâtir | idem, même lot |
+| `indicateurs_socio_eco` (ajout) | zone | `croissance_population`, évolution annuelle moyenne 2017-2023 | `pipelines/socio_eco/`, puis `db/load_socio_eco.py` |
 | `densite_ventes` | maille de 0,02°, année | ventes de logements (carte de chaleur) | idem, même lot |
 | `indicateurs_logement` | zone | DPE et passoires (F, G), maisons exposées aux argiles | `db/load_logement.py` |
 | `annonce.a_renover` | annonce | la description annonce des travaux à faire | `db/load_postgres.py` |
