@@ -10,7 +10,7 @@ Analyse du marché immobilier français (Epitech). Ce dépôt contient :
 | `jobs/` | Jobs Spark de l'app : prix au m² médian par commune, département, région |
 | `pipelines/` | Pipelines Spark déployés sur OVHcloud Data Platform (bronze → argent → or), cf. [`docs/deploiement_ovh.md`](docs/deploiement_ovh.md) |
 | `ovh/` | `dp.sh` : jeton, export/import de configuration et lancement de jobs Data Platform par API |
-| `app/` | Application Streamlit : carte des prix (région → département → commune) |
+| `app/` | Application Streamlit : où ouvrir, où agir, carte, fiche territoire, comparateur, données |
 | `docs/` | Fiches explicatives (PySpark, scraping, technos BDD) et schéma de la base |
 
 Résultats et méthodologie du Follow-up 1 : [`bootstrap/docs/followup1.md`](bootstrap/docs/followup1.md).
@@ -146,6 +146,7 @@ bootstrap\.venv\Scripts\python jobs\indicateurs_prix.py   # job Spark local, 4 a
 .venv\Scripts\python scraping\insee\collecte.py   # INSEE (une heure au moins), puis --jeux DS_FILOSOFI_CC --niveau departement, puis region
 # pipelines/socio_eco/ : 3 étapes Spark en conteneur, mêmes commandes que docs/deploiement_ovh.md, section 5
 .venv\Scripts\python db\load_socio_eco.py    # population, chômage, niveau de vie, pauvreté
+.venv\Scripts\python db\load_avis.py          # avis analysés (demande d'abord un lot du pipeline avis dans data/lac, cf. docs/schema_bdd.md section 7)
 
 .venv\Scripts\python db\check.py              # contrôles PASS/FAIL (plusieurs minutes : relit les fichiers DVF)
 .venv\Scripts\python pipelines\prix\parite_marche.py   # locaux et terrains : recalcul depuis les fichiers DVF bruts
@@ -159,14 +160,34 @@ Le job Spark télécharge une fois le driver JDBC PostgreSQL dans `jobs/lib/` (S
 
 ## 4. Lancer l'application
 
-Bases démarrées et job Spark lancé (section 3), puis :
+Bases démarrées, prix et avis chargés (section 3), puis :
 
 ```powershell
-.venv\Scripts\streamlit run app\main.py      # s'ouvre sur http://localhost:8501
-.venv\Scripts\python -m pytest app\test_app.py   # tests de l'app, attendu : 62 passed
+.venv\Scripts\streamlit run app\main.py       # s'ouvre sur http://localhost:8501
+.venv\Scripts\python -m pytest app        # tests de l'app, attendu : 164 passed (160 passed, 4 skipped si indicateurs_logement n'est pas chargée)
 ```
 
-Un menu en haut, deux pages : **Prix** et **Avis**.
+### Les écrans et leurs données
+
+L'app s'ouvre sur « Où ouvrir ».
+
+| Écran | Fichier | Contenu |
+|---|---|---|
+| Où ouvrir | `page_ouvrir.py` | Classement des départements selon l'activité, six critères pondérés et un budget (`scores.py`) |
+| Où agir | `page_agir.py` | Communes d'un département qui cumulent des fragilités |
+| Carte | `page_carte.py` | Les 20 indicateurs, par région, département ou commune |
+| Fiche, Comparer | `page_fiche.py`, `page_comparer.py` | Un département en détail ; jusqu'à cinq côte à côte |
+| Données | `page_donnees.py` | Croiser deux indicateurs, filtrer, exporter ; liens vers les pages Prix et Avis détaillées |
+
+**Valeurs d'exemple** : un indicateur dont la table n'est pas encore remplie est **inventé** (`indicateurs.py`) et porte la mention « exemple » à l'écran et dans les exports. L'en-tête en donne la liste. Dès que `indicateurs_socio_eco`, `indicateurs_marche` ou `indicateurs_logement` contient des valeurs, l'indicateur devient réel sans toucher au code (cache d'une heure : relancer l'app pour le voir tout de suite). Avec toutes les tables chargées, il ne reste que « annonces à rénover » en exemple (connu par région seulement, vue `indicateurs_annonces`). Sur la fiche, la répartition du prix du T1 au T5+ suit la même règle. Ne jamais citer une valeur d'exemple comme un résultat.
+
+**Nuage de mots de la fiche** : compté dans les vrais textes d'avis (MongoDB, collection `avis`), sur les mêmes avis que les autres chiffres de la section. Les mots bruts les plus fréquents étant « merci » et « bonjour », on compte une liste choisie de mots du cadre de vie (`mots.py`, à compléter au besoin). Un mot compte une fois par avis et s'affiche à partir de 5 avis ; sa couleur vient du ton des avis qui le citent, car la note porte sur l'avis entier. Si MongoDB est arrêté, la fiche s'affiche sans le nuage.
+
+Ces écrans couvrent la métropole seulement ; l'outre-mer est dans la page Prix. L'Alsace et la Moselle n'ont pas de ventes dans DVF : ces départements sont hachurés et jamais classés.
+
+### Les pages Prix et Avis
+
+Elles s'ouvrent depuis « Données », en bas de page.
 
 Page Prix, deux indicateurs :
 
@@ -181,7 +202,7 @@ Choix Tous / Appartement / Maison, clic sur une région puis un département pou
 
 Page Avis (avis chargés par `db/load_avis.py`) : sentiment moyen des avis, de 1 (négatif) à 5 (positif), par département ou par région. Zones blanches : moins de 30 avis analysés. Un clic sur la carte, ou la liste, ouvre la fiche d'une zone : score, répartition, et les 12 thèmes comparés à la moyenne France. Paris et la petite couronne sont agrandis dans un encart. L'onglet Tableau reprend les chiffres et s'exporte en CSV.
 
-Après une modification de `app/carte.py`, `app/fiche_avis.py` ou `app/donnees.py`, redémarrer `streamlit run` : le serveur ne recharge pas les modules importés.
+Après une modification d'un module de `app/` (tout sauf les `page_*.py` et `style.css`), redémarrer `streamlit run` : le serveur ne recharge pas les modules importés.
 
 ---
 
