@@ -8,6 +8,8 @@ Rejouable : upsert sur les clés naturelles (id_orpi, nom+adresse d'agence).
 Usage : python db/load_postgres.py
 """
 
+import re
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -35,6 +37,7 @@ COLONNES_ANNONCE = [
     "acces_handicape", "etat_general", "dpe_classe", "ges_classe", "dpe_conso_kwh_m2_an",
     "ges_kgco2_m2_an", "dpe_date", "code_postal", "commune_source", "longitude", "latitude",
     "date_mise_en_marche", "agence_id", "description_longueur",
+    "a_renover",
 ]
 COLONNES_TABLE = [c for c in COLONNES_ANNONCE if c not in ("longitude", "latitude")] + ["position"]
 
@@ -85,6 +88,30 @@ RESOLUTION_INSEE = [
         WHERE arr.code_commune_parent = a.code_insee AND ST_Contains(arr.contour, a.position)
     """),
 ]
+
+
+# « À rénover » (indicateur du domaine texte) : la description annonce des travaux à faire. Textes comparés en minuscules,
+# sans accents (Orpi mélange deux encodages des accents) ; « aucun travaux à prévoir » est retiré avant la recherche.
+RE_SANS_TRAVAUX = re.compile(
+    r"\b(?:sans|aucune?s?|pas de|plus de|pas besoin de|ni)\s+(?:(?:aucune?s?|gros|autres?|enveloppe)\s+)*"
+    r"(?:travaux|renovation|rafraichissement)\b(?:(?: [\w']+){0,3} (?:a (?:prevoir|realiser|faire)|necessaires?)\b)?"
+    r"|\brien a (?:renover|rafraichir|restaurer|prevoir|refaire)\b")
+RE_A_RENOVER = re.compile(
+    r"\ba (?:\w+ )?(?:renover|rafraichir|restaurer|rehabiliter|remettre au gout)\b|\ba finir de renover\b"
+    r"|\b(?:renovation|travaux|rafraichissement)s?(?: [\w']+){0,3} (?:a (?:prevoir|realiser|faire|effectuer)|permettr\w+)\b"
+    r"|\b(?:travaux|renovation|rafraichissement)s?(?: [\w']+){0,10} necessaires?\b"
+    r"|\bprevoir (?:[\w']+ ){0,3}(?:travaux|renovation|rafraichissement)"
+    r"|\b(?:necessit|demand|requier)\w* (?:[\w']+ ){0,3}(?:travaux|renovation|rafraichissement)")
+BATIS = ("maison", "appartement", "immeuble")
+
+
+def a_renover(type_bien, description):
+    """True / False pour un logement, None pour un terrain, un parking, un programme neuf ou sans description."""
+    if type_bien not in BATIS or not isinstance(description, str):
+        return None
+    texte = unicodedata.normalize("NFD", description.lower().replace("’", "'"))
+    texte = " ".join("".join(c for c in texte if not unicodedata.combining(c)).split())
+    return bool(RE_A_RENOVER.search(RE_SANS_TRAVAUX.sub(" ", texte)))
 
 
 def valeur_sql(v):
@@ -138,6 +165,7 @@ def charger_orpi(cur):
         "date_mise_en_marche": o["date_mise_en_marche"].str[:10],
         "agence_id": [ids_agence[(n, a)] for n, a in zip(o["agence_nom"], o["agence_adresse"])],
         "description_longueur": o["description_longueur"],
+        "a_renover": [a_renover(t, d) for t, d in zip(o["type_bien"], o["description"])],
     })
     lignes = lignes.astype(object)
     cur.executemany(UPSERT_ANNONCE, [
