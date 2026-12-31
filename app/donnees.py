@@ -6,9 +6,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "db"))
 from config import postgres  # noqa: E402
+from psycopg.errors import UndefinedTable  # noqa: E402
 
 TYPES_BIEN = ("Tous", "Appartement", "Maison")
 INDICATEURS_MARCHE = ("prix_m2_q1", "prix_m2_q3", "prix_m2_d1", "prix_m2_d9", "valeur_mediane", "surface_mediane")
+
+# Thèmes des avis : suffixe des colonnes part_* et sentiment_* d'indicateurs_avis -> libellé affiché.
+# Du plus au moins cité en France ; ordre fixe, pour comparer deux zones ligne à ligne.
+THEMES = {"logement": "Logement", "transports": "Transports", "ecoles": "Écoles", "ambiance": "Ambiance",
+          "emploi": "Emploi", "commerces": "Commerces", "securite": "Sécurité", "nature": "Nature",
+          "bruit": "Bruit", "culture_loisirs": "Culture et loisirs", "proprete": "Propreté", "sante": "Santé"}
 
 # Zones affichées à chaque échelle. Paris, Lyon, Marseille : on affiche les arrondissements
 # (DVF est codé par arrondissement) et pas la commune parente qui les recouvre.
@@ -18,7 +25,7 @@ ZONES = {
         WHERE %(parent)s::text IS NULL""",
     "departement": """
         SELECT code_departement, nom, ST_AsGeoJSON(contour_carte, 5) FROM departement
-        WHERE code_region = %(parent)s""",
+        WHERE %(parent)s::text IS NULL OR code_region = %(parent)s""",
     "commune": """
         SELECT c.code_insee, c.nom, ST_AsGeoJSON(c.contour_carte, 5) FROM commune c
         WHERE c.code_departement = %(parent)s
@@ -129,3 +136,57 @@ def ventes_non_localisees(periode):
               AND NOT hors_marche AND NOT prix_m2_douteux AND nb_logements = 1
               AND type_local IN ('Maison', 'Appartement') AND prix_m2 BETWEEN 200 AND 30000""",
             (periode, periode)).fetchone()[0]
+
+
+def zones_sentiment(niveau):
+    """Régions ou départements de toute la France, avec le sentiment de leurs avis.
+
+    Renvoie une liste de dicts : code, nom, geometrie, region (code de la région), avis (nombre d'avis analysés,
+    0 si aucun), sentiment (1 à 5), part_positif, part_negatif, date_min, date_max, et
+    themes = {clé: (part des avis qui en parlent, sentiment de ces avis)}. Moyennes et parts à None sous 5 avis
+    analysés (seuil du pipeline). Liste vide si la table indicateurs_avis n'existe pas.
+    """
+    colonnes = ", ".join(f"i.part_{t}, i.sentiment_{t}" for t in THEMES)
+    region = "z.code" if niveau == "region" else "(SELECT code_region FROM departement WHERE code_departement = z.code)"
+    sql = f"""
+        SELECT z.code, z.nom, z.geom, {region}, coalesce(i.nb_avis_analyses, 0), i.sentiment_moyen,
+               i.part_positif, i.part_negatif, i.date_min, i.date_max, {colonnes}
+        FROM ({ZONES[niveau]}) AS z(code, nom, geom)
+        LEFT JOIN indicateurs_avis i ON i.niveau_geo = %(niveau)s AND i.code_geo = z.code
+        ORDER BY z.nom"""
+    try:
+        with postgres() as conn:
+            lignes = conn.execute(sql, {"parent": None, "niveau": niveau}).fetchall()
+    except UndefinedTable:  # db/load_avis.py jamais lancé
+        return []
+    return [{"code": code, "nom": nom, "geometrie": json.loads(geom), "region": reg, "avis": avis, "sentiment": note,
+             "part_positif": positif, "part_negatif": negatif, "date_min": debut, "date_max": fin,
+             "themes": dict(zip(THEMES, zip(themes[::2], themes[1::2])))}
+            for code, nom, geom, reg, avis, note, positif, negatif, debut, fin, *themes in lignes]
+
+
+def moyenne_france(regions):
+    """La France au même format qu'une zone : moyennes des régions pondérées par leur nombre d'avis.
+    Les régions sans score (moins de 5 avis) n'y entrent pas."""
+    notees = [z for z in regions if z["sentiment"] is not None]
+    avis = sum(z["avis"] for z in notees)
+
+    def pondere(cle):
+        return sum(z[cle] * z["avis"] for z in notees) / avis if avis else None
+
+    themes = {}
+    for t in THEMES:
+        cites = [(z["avis"] * z["themes"][t][0], z["themes"][t][1]) for z in notees if z["themes"][t][0]]
+        n = sum(c for c, _ in cites)
+        themes[t] = (n / avis, sum(c * note for c, note in cites) / n) if n else (0, None)
+    return {"code": None, "nom": "France", "avis": avis, "sentiment": pondere("sentiment"),
+            "part_positif": pondere("part_positif"), "part_negatif": pondere("part_negatif"), "themes": themes,
+            "date_min": min((z["date_min"] for z in notees if z["date_min"]), default=None),
+            "date_max": max((z["date_max"] for z in notees if z["date_max"]), default=None)}
+
+
+def provenance_avis():
+    """(lot, date de calcul) des indicateurs d'avis affichés."""
+    with postgres() as conn:
+        return conn.execute("SELECT _batch_id, max(_date_ingestion) FROM indicateurs_avis "
+                            "GROUP BY 1 ORDER BY 2 DESC LIMIT 1").fetchone()
