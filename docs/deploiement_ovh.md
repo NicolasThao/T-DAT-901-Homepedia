@@ -81,6 +81,22 @@ aussi de démarrer si un fichier manque dans le bucket sans `REDDIT_DEPART_A_VID
 `REDDIT_DEPART_A_VIDE=1` (vérifie la sortie réseau et l'écriture dans le bucket). Une collecte locale peut servir
 de départ : déposer ses fichiers sous `bronze/avis/reddit/` du bucket avant le premier lancement.
 
+**Collecte Orpi (bronze annonces).** Action **Custom** Python, workflow **à part** `collecte-annonces`, sur le modèle de Reddit.
+
+| Réglage | Valeur |
+|---|---|
+| Action | `annonces-collecte-orpi` : fichier `scraping/orpi/collecte.py`, fonction `customfunc` |
+| Langage | Python 3.11 ; requirement `requests==2.34.2` |
+| Timeout | 24 h sur l'action **et** dans *Preferences* du workflow (2 h par défaut, trop court ; ~3 h 50 attendues pour 100 par département) |
+| Exécution concurrente | désactivée |
+| Variables (sur le workflow, jamais sur l'action) | `ORPI_PAR_DEPARTEMENT` (défaut 100), `ORPI_LIMITE` (nombre de pages, pour un essai), `ORPI_DEPART_A_VIDE` (`1` au premier lancement seulement, puis retirer), `HOMEPEDIA_BUCKET` (défaut `homepedia`) |
+| Lit → écrit | `bronze/annonces/orpi/annonces.jsonl`, renvoyé toutes les 5 min et à la fin, même quand le job échoue |
+
+Premier lancement : `ORPI_LIMITE=10` et `ORPI_DEPART_A_VIDE=1` (vérifie que le site répond depuis OVHcloud et que le
+bucket est accessible), puis retirer les deux et relancer. Le job s'arrête après 10 échecs de suite (ou 50 annonces retirées) : c'est
+probablement un blocage, ne pas chercher à le contourner. Relancer complète les départements sans doublon ;
+augmenter `ORPI_PAR_DEPARTEMENT` ajoute des annonces. Ensuite, sur le poste : `db/ovh.py recuperer --annonces` (README, section 5).
+
 **Autres sources avis (Routard, villes-en-france, villesavivre).** Collectées sur le poste
 (`scraping/<source>/collecte.py`, sortie dans `data/lac/bronze/avis/`), puis envoyées au bucket par
 `.venv\Scripts\python db\ovh.py envoyer --avis`. Reddit n'est pas envoyé : le workflow `collecte-avis` l'écrit

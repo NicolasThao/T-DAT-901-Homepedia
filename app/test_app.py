@@ -1,4 +1,4 @@
-"""Tests de l'app : python -m pytest app/test_app.py  (bases démarrées, job Spark déjà lancé)."""
+"""Tests des pages Prix et Avis : python -m pytest app  (bases démarrées, job Spark déjà lancé)."""
 
 import json
 from pathlib import Path
@@ -12,7 +12,7 @@ from carte import (COULEURS_SENTIMENT, DIVERGENTE, ENCART, GRIS_INSUFFISANT, RAM
                    construire_carte_sentiment, couleur_evolution, geometries_affichees, variation)
 from fiche_avis import comparaison, fiche_html, themes_zone
 
-MAIN = str(Path(__file__).resolve().parent / "main.py")
+PAGE_PRIX = str(Path(__file__).resolve().parent / "page_prix.py")
 CARRE = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}
 
 
@@ -51,7 +51,7 @@ def test_peu_de_zones_distinctes():
     ("11", "75", 20),    # Paris : les 20 arrondissements
 ])
 def test_page_carte_a_chaque_echelle(region, departement, attendu_min):
-    app = AppTest.from_file(MAIN, default_timeout=120)
+    app = AppTest.from_file(PAGE_PRIX, default_timeout=120)
     app.session_state["region"] = region
     app.session_state["departement"] = departement
     app.run()
@@ -64,7 +64,7 @@ def test_page_carte_a_chaque_echelle(region, departement, attendu_min):
 
 def test_indicateurs_du_marche_et_provenance():
     """Paris : quartiles, écart D9/D1, prix d'un bien, surface ; sous la carte, d'où viennent les chiffres."""
-    app = AppTest.from_file(MAIN, default_timeout=120)
+    app = AppTest.from_file(PAGE_PRIX, default_timeout=120)
     app.session_state["region"], app.session_state["departement"] = "11", "75"
     app.run()
     assert not app.exception, app.exception
@@ -138,7 +138,7 @@ def test_legende_evolution_symetrique():
 
 @pytest.mark.parametrize("region, departement, attendu_min", [(None, None, 17), ("11", None, 8), ("11", "75", 20)])
 def test_page_evolution_a_chaque_echelle(region, departement, attendu_min):
-    app = AppTest.from_file(MAIN, default_timeout=120)
+    app = AppTest.from_file(PAGE_PRIX, default_timeout=120)
     app.session_state["region"] = region
     app.session_state["departement"] = departement
     app.session_state["indicateur"] = "Évolution"

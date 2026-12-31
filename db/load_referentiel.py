@@ -14,12 +14,17 @@ from pathlib import Path
 
 import requests
 from psycopg.types.json import Json
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from config import DB_DIR, postgres
 
 API = "https://geo.api.gouv.fr"
 CACHE = DB_DIR / "data" / "geo"
 HEADERS = {"User-Agent": "Homepedia-Epitech/1.0 (projet etudiant T-DAT-901)"}
+# L'API répond parfois 504 sur les gros départements : nouvel essai après 2, 4, 8, 16 s
+SESSION = requests.Session()
+SESSION.mount("https://", HTTPAdapter(max_retries=Retry(total=5, backoff_factor=2, status_forcelist=[429, 502, 503, 504])))
 COMMUNE_FIELDS = "nom,code,codeDepartement,codesPostaux,population,type"
 
 # Seules communes découpées en arrondissements municipaux (codes INSEE officiels)
@@ -31,7 +36,7 @@ def fetch(path, params, cache_name):
     cache_file = CACHE / cache_name
     if cache_file.exists():
         return json.loads(cache_file.read_text(encoding="utf-8"))
-    response = requests.get(API + path, params=params, headers=HEADERS, timeout=120)
+    response = SESSION.get(API + path, params=params, headers=HEADERS, timeout=120)
     response.raise_for_status()
     data = response.json()
     cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

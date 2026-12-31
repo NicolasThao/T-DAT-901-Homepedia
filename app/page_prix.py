@@ -171,8 +171,9 @@ zones_vides = (f"Zones grisées : moins de {SEUIL_VENTES} ventes." if indicateur
 st.caption(
     f"Source : DVF géolocalisées (DGFiP, Etalab), ventes {annees_texte}. Ventes de marché (Vente, VEFA) "
     f"d'un seul logement, prix entre 200 et 30 000 €/m², médiane calculée par Spark. {zones_vides} "
-    f"Absents de DVF : Bas-Rhin, Haut-Rhin, Moselle (Livre foncier), Mayotte. "
-    f"{euros(non_localisees)} ventes de communes absentes du référentiel ne sont pas localisées.")
+    f"Absents de DVF : Bas-Rhin, Haut-Rhin, Moselle (Livre foncier), Mayotte."
+    # 0 aussi quand mutation_dvf n'est pas chargée (prix venus d'OVHcloud seulement) : ne rien affirmer
+    + (f" {euros(non_localisees)} ventes de communes absentes du référentiel ne sont pas localisées." if non_localisees else ""))
 provenances = provenance_cache()
 if provenances:
     source, lot, date = provenances[0]
