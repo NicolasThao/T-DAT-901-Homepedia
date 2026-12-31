@@ -272,7 +272,7 @@ Après une modification d'un module de `app/` (tout sauf les `page_*.py` et `sty
 
 ## 5. Annonces Orpi
 
-Le collecteur `scraping/orpi/collecte.py` tire au hasard 40 logements par département dans le sitemap officiel (~3 700 pages, 1 requête/s, ~1 h 40). Il tourne sur OVHcloud, workflow `collecte-annonces` ([`docs/deploiement_ovh.md`](docs/deploiement_ovh.md), section 2). Pour charger le résultat, bases démarrées et référentiel chargé (section 3) :
+Le collecteur `scraping/orpi/collecte.py` tire au hasard 100 logements par département dans le sitemap officiel (~8 600 pages, 1 requête/s, ~3 h 50). Il tourne sur OVHcloud, workflow `collecte-annonces` ([`docs/deploiement_ovh.md`](docs/deploiement_ovh.md), section 2). Pour charger le résultat, bases démarrées et référentiel chargé (section 3) :
 
 ```powershell
 .venv\Scripts\python db\ovh.py recuperer --annonces   # bucket -> scraping/orpi/data/orpi/listings_raw.jsonl (lot précédent gardé à côté)
@@ -283,6 +283,6 @@ Le collecteur `scraping/orpi/collecte.py` tire au hasard 40 logements par dépar
 
 Sans OVHcloud, remplacer la première ligne par `.venv\Scripts\python scraping\orpi\collecte.py` (`--limite 10` pour un essai). Une collecte interrompue reprend sans doublon.
 
-« Annonces à rénover » devient une vraie valeur dans l'app quand un département atteint 30 annonces. Avec 40 annonces, elle est connue **à environ 10 points près** : ne pas s'en servir pour départager deux départements ; la région, sur plusieurs centaines d'annonces, est plus sûre.
+« Annonces à rénover » devient une vraie valeur dans l'app quand un département atteint 30 annonces. Avec 100 annonces, elle est connue **à environ 6 points près** (12 avec 30 annonces) : seuls les gros écarts entre départements ont un sens ; la région est plus sûre. Le 2026-12-31, dix départements de métropole ont moins de 30 logements en vente chez Orpi et restent sans valeur : 08, 09, 10, 25, 2B, 36, 43, 46, 53, 89.
 
 Règles de collecte (robots.txt, rythme, User-Agent, contacts masqués) : [`scraping/orpi/docs/methodologie.md`](scraping/orpi/docs/methodologie.md). Tests : `python -m pytest scraping/orpi`.

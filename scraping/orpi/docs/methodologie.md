@@ -2,11 +2,11 @@
 
 Source complémentaire au Follow-up 1 (KaDo + DVF). Documente la collecte d'un échantillon d'annonces de vente immobilière pour le projet Homepedia, réutilisable telle quelle dans le rapport final.
 
-> **Depuis le 2026-12-31**, la collecte tourne aussi sur OVHcloud et le tirage se fait **par département** (40 logements,
+> **Depuis le 2026-12-31**, la collecte tourne aussi sur OVHcloud et le tirage se fait **par département** (100 logements,
 > maison, appartement ou immeuble) au lieu de 500 annonces au hasard : les sections 3 à 6 décrivent le lot du 2026-09-21.
-> Ce qui change : ~3 700 pages au lieu de 515, au même rythme (1 requête/s, sans parallélisme) ; reprise sans doublon ;
+> Ce qui change : ~8 600 pages au lieu de 515, au même rythme (1 requête/s, sans parallélisme) ; reprise sans doublon ;
 > téléphone et e-mail de l'agence ne sont plus gardés, ceux écrits dans les descriptions sont masqués ; `parser.py` est
-> réuni à `collecte.py` (une action OVHcloud = un seul fichier). Comme chaque département compte autant d'annonces,
+> réuni à `collecte.py` (une action OVHcloud = un seul fichier). Comme les départements comptent presque tous autant d'annonces,
 > une moyenne nationale ou régionale doit être pondérée par `nb_logements_departement`. `robots.txt` relu à cette date.
 
 ---

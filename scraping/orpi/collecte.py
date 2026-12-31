@@ -14,13 +14,13 @@ sautee et compte dans le total de son departement ; relancer complete donc sans 
 Telephone et e-mail de l'agence ne sont pas gardes ; ceux ecrits dans la description sont masques.
 
 Local :
-    python collecte.py [--par-departement 40] [--limite 10]
+    python collecte.py [--par-departement 100] [--limite 10]
     Sortie par defaut : scraping/orpi/data/orpi/listings_raw.jsonl
 
 OVHcloud Data Platform : action Custom (Python 3.11, requirement requests==2.34.2), entree customfunc(event). Un seul
     fichier, sans import local. Le bronze du bucket (HOMEPEDIA_BUCKET, defaut « homepedia ») est telecharge au debut,
     renvoye toutes les SAUVEGARDE_S secondes et a la fin, meme en cas d'erreur. Variables du workflow :
-    ORPI_PAR_DEPARTEMENT (defaut 40), ORPI_LIMITE (pages au plus, pour un essai), ORPI_DEPART_A_VIDE (1 au premier
+    ORPI_PAR_DEPARTEMENT (defaut 100), ORPI_LIMITE (pages au plus, pour un essai), ORPI_DEPART_A_VIDE (1 au premier
     lancement seulement : bucket sans fichier Orpi). Une seule execution a la fois (concurrent_execution false).
 """
 
@@ -46,7 +46,7 @@ ALEA_S = 0.3
 MAX_ECHECS_CONSECUTIFS = 10
 MAX_RETIREES_CONSECUTIVES = 50  # normal en fin de tirage : il ne reste que les annonces retirees des petits departements
 RETIREE = "annonce retiree"
-PAR_DEPARTEMENT = 40
+PAR_DEPARTEMENT = 100
 SAUVEGARDE_S = 300  # OVH : intervalle minimal entre deux envois du fichier au bucket
 RE_LOGEMENT = re.compile(r"/annonce-vente-(?:maison|appartement|immeuble)-.*?-(\d{5})-")
 RE_TELEPHONE = re.compile(r"(?<!\d)(?:(?:\+|00)33[ .\-]?(?:\(0\)[ .\-]?)?|0)[1-9](?:[ .\-]?\d{2}){4}\d?(?!\d)")  # un chiffre de trop : faute de frappe vue

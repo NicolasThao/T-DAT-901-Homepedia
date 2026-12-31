@@ -87,9 +87,9 @@ de départ : déposer ses fichiers sous `bronze/avis/reddit/` du bucket avant le
 |---|---|
 | Action | `annonces-collecte-orpi` : fichier `scraping/orpi/collecte.py`, fonction `customfunc` |
 | Langage | Python 3.11 ; requirement `requests==2.34.2` |
-| Timeout | 24 h sur l'action **et** dans *Preferences* du workflow (2 h par défaut, trop court ; ~1 h 40 attendue pour 40 par département) |
+| Timeout | 24 h sur l'action **et** dans *Preferences* du workflow (2 h par défaut, trop court ; ~3 h 50 attendues pour 100 par département) |
 | Exécution concurrente | désactivée |
-| Variables (sur le workflow, jamais sur l'action) | `ORPI_PAR_DEPARTEMENT` (défaut 40), `ORPI_LIMITE` (nombre de pages, pour un essai), `ORPI_DEPART_A_VIDE` (`1` au premier lancement seulement, puis retirer), `HOMEPEDIA_BUCKET` (défaut `homepedia`) |
+| Variables (sur le workflow, jamais sur l'action) | `ORPI_PAR_DEPARTEMENT` (défaut 100), `ORPI_LIMITE` (nombre de pages, pour un essai), `ORPI_DEPART_A_VIDE` (`1` au premier lancement seulement, puis retirer), `HOMEPEDIA_BUCKET` (défaut `homepedia`) |
 | Lit → écrit | `bronze/annonces/orpi/annonces.jsonl`, renvoyé toutes les 5 min et à la fin, même quand le job échoue |
 
 Premier lancement : `ORPI_LIMITE=10` et `ORPI_DEPART_A_VIDE=1` (vérifie que le site répond depuis OVHcloud et que le

@@ -309,7 +309,7 @@ Règles de standardisation (appliquées par l'étape argent) :
 - **Locaux d'activité** : DVF réunit commerces, bureaux et industrie ; ce n'est pas un prix des seuls commerces.
 - **Passoires** : part des logements diagnostiqués depuis juillet 2021, pas de tout le parc ; très peu de DPE outre-mer.
 - **Argiles** : zonage de 2019, métropole seulement.
-- **Annonces à rénover** : échantillon d'environ 40 logements par département, donc à ± 10 points près ; la région est plus sûre.
+- **Annonces à rénover** : échantillon de 100 logements par département au plus, donc à ± 6 points près (± 12 avec 30 annonces) ; la région est plus sûre.
   Lot de septembre 2026 (446 logements tirés au hasard) : région seulement.
 - **Taux d'effort** : années de niveau de vie médian (par personne, au sens de l'INSEE) pour payer un bien au prix
   médian ; ce n'est pas la part du revenu consacrée à un crédit.

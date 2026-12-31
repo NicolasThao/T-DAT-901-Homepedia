@@ -54,7 +54,7 @@ INDICATEURS = [Indicateur(*i) for i in [
      "Années de niveau de vie médian nécessaires pour payer un bien médian.", 1),
     ("pass", "Logement et risques", "Passoires thermiques", "%", -1,
      "Part des logements classés F ou G, parmi ceux qui ont un diagnostic.", 1),
-    ("reno", "Logement et risques", "Annonces à rénover", "%", 0, "Part des annonces Orpi qui signalent des travaux, estimée sur un échantillon : à environ 10 points près.", 1),
+    ("reno", "Logement et risques", "Annonces à rénover", "%", 0, "Part des annonces Orpi qui signalent des travaux, estimée sur un échantillon : à environ 6 points près, 12 dans les petits départements.", 1),
     ("arg", "Logement et risques", "Exposition aux argiles", "%", -1,
      "Part des maisons en zone d’exposition moyenne ou forte au retrait-gonflement des argiles."),
     ("avis", "Perception", "Avis positifs", "%", 1, "Part des avis d’habitants et de visiteurs au ton positif."),
