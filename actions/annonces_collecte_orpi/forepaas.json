@@ -1,0 +1,64 @@
+{
+    "action": "custom",
+    "action_id": "6b363352f58a160d4e90a89f",
+    "description": "",
+    "display_name": "annonces-collecte-orpi",
+    "environment": {
+        "_id": "6b363352f58a160d4e90a8a0",
+        "build": null,
+        "concurrent_execution": false,
+        "dependencies": {
+            "forepaas": {},
+            "javascript": {},
+            "python": {},
+            "system": {}
+        },
+        "fppm": null,
+        "fpu": {
+            "instances": 1,
+            "size": 2,
+            "type": "fpu-s"
+        },
+        "language_version": "3.11",
+        "linked_deployment": null,
+        "log_level": "info",
+        "modules": [],
+        "params": {
+            "auto_flushall": true,
+            "perimeter": {},
+            "segmentation": {}
+        },
+        "repository_version_override": "disabled",
+        "service_account": "default",
+        "status": null,
+        "timeout": "24h",
+        "type": "serverless",
+        "variables": {}
+    },
+    "language": "python3",
+    "modules": [
+        {
+            "id": "custom",
+            "type": "action",
+            "version": "latest"
+        }
+    ],
+    "name": "annonces_collecte_orpi",
+    "params": {
+        "content": "",
+        "dependencies": {
+            "python": {
+                "requests==2.34.2": null
+            }
+        },
+        "filename": "collecte.py",
+        "func": "customfunc",
+        "preallocation": false,
+        "stop_on_failure": false,
+        "timeout": "2h"
+    },
+    "tags": {
+        "path": "",
+        "tags": []
+    }
+}
