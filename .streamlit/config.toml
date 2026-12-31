@@ -1,0 +1,8 @@
+# Lu par `streamlit run` lancé depuis la racine du dépôt.
+[theme]
+base = "light"            # les cartes et leurs couleurs sont conçues sur fond clair
+primaryColor = "#1c5cab"  # bleu de la rampe des prix ; le rouge par défaut se confondrait avec « négatif »
+baseRadius = "small"
+
+[client]
+toolbarMode = "minimal"

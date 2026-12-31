@@ -153,10 +153,12 @@ Bases démarrées et job Spark lancé (section 3), puis :
 
 ```powershell
 .venv\Scripts\streamlit run app\main.py      # s'ouvre sur http://localhost:8501
-.venv\Scripts\python -m pytest app\test_app.py   # tests de l'app, attendu : 34 passed
+.venv\Scripts\python -m pytest app\test_app.py   # tests de l'app, attendu : 62 passed
 ```
 
-Page Carte, deux indicateurs :
+Un menu en haut, deux pages : **Prix** et **Avis**.
+
+Page Prix, deux indicateurs :
 
 - **Prix au m²** : France colorée par prix au m² médian (DVF) d'une année (2022 à 2025). Zones grisées : moins de 30 ventes.
 - **Évolution** : variation du prix médian entre deux années choisies (bleu = baisse, rouge = hausse, gris = stable à ±2 %). Zones sans couleur, contour pointillé : moins de 30 ventes l'une des deux années. L'infobulle donne le prix de chaque année.
@@ -167,7 +169,9 @@ Indicateurs calculés sur OVHcloud : `db/ovh.py envoyer`, workflow `pipeline-pri
 
 Choix Tous / Appartement / Maison, clic sur une région puis un département pour descendre jusqu'aux communes (arrondissements à Paris, Lyon, Marseille). Le tableau à droite reprend les chiffres de la carte et s'exporte en CSV.
 
-Après une modification de `app/carte.py` ou `app/donnees.py`, redémarrer `streamlit run` : le serveur ne recharge pas les modules importés.
+Page Avis (avis chargés par `db/load_avis.py`) : sentiment moyen des avis, de 1 (négatif) à 5 (positif), par département ou par région. Zones blanches : moins de 30 avis analysés. Un clic sur la carte, ou la liste, ouvre la fiche d'une zone : score, répartition, et les 12 thèmes comparés à la moyenne France. Paris et la petite couronne sont agrandis dans un encart. L'onglet Tableau reprend les chiffres et s'exporte en CSV.
+
+Après une modification de `app/carte.py`, `app/fiche_avis.py` ou `app/donnees.py`, redémarrer `streamlit run` : le serveur ne recharge pas les modules importés.
 
 ---
 

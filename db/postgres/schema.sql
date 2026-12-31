@@ -111,8 +111,9 @@ CREATE TABLE IF NOT EXISTS notes_habitants (
 
 -- Indicateurs des avis (domaine avis, 2026-12-02) : or/indicateurs_avis de pipelines/avis/argent_vers_or.py, chargé
 -- par db/load_avis.py seulement si or/controles_avis est entièrement PASS. Moyennes et parts NULL quand la zone a
--- moins de 5 avis analysés (comptes toujours renseignés). sentiment_* : espérance en étoiles (1 à 5) du modèle
--- cmarkea/distilcamembert-base-sentiment ; part_<thème> : part des avis analysés qui citent le thème.
+-- moins de 5 avis analysés (comptes toujours renseignés). sentiment_* : note de 1 (négatif) à 5 (positif)
+-- donnée par clef-flash (AI Endpoints, pipelines/avis/sentiment.py) ; part_<thème> : part des avis analysés qui
+-- citent le thème.
 CREATE TABLE IF NOT EXISTS indicateurs_avis (
     niveau_geo              text NOT NULL CHECK (niveau_geo IN ('commune', 'departement', 'region')),
     code_geo                varchar(5) NOT NULL,
