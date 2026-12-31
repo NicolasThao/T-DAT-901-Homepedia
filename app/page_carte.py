@@ -44,7 +44,7 @@ with col_carte, st.container(key="fond_carte"):
     indicateur = PAR_CLE[cle]
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="top"):
         st.html(f'<h1 class="moyen">{indicateur.nom} {mention(cle, tableau("departement"))}</h1>'
-                f"<p>{indicateur.definition}</p>", width=460)
+                f"<p>{indicateur.definition} {indicateur.lecture}</p>", width=460)
         niveau = NIVEAUX[st.segmented_control("Niveau de la carte", list(NIVEAUX), key="niveau_carte", required=True,
                                               label_visibility="collapsed", persist_state="session")]
     parent = None

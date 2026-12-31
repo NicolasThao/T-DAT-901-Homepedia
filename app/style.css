@@ -31,6 +31,25 @@
 .stHtml .phrase { font-size: 17px; color: var(--encre) }
 .exemple { display: inline-block; font: 600 12px/18px "Instrument Sans", sans-serif; letter-spacing: 0; color: #5C4300;
   background: #FFF0C2; border: 1px dashed #A67C00; border-radius: 3px; padding: 0 5px; vertical-align: middle; white-space: nowrap }
+
+/* Bulles « ? » : celles des blocs HTML (interface.bulle), puis celles de Streamlit (`help`) au même style */
+.tip { position: relative; display: inline-flex; vertical-align: middle }
+.tip button { position: relative; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--encre3); border-radius: 50%;
+  background: #fff; color: var(--encre2); font: 700 13px/1 "Instrument Sans", sans-serif; cursor: pointer }
+.tip button::after { content: ""; position: absolute; inset: -11px }
+.tip:hover button, .tip:focus-within button { background: var(--encre); border-color: var(--encre); color: #fff }
+.bub { visibility: hidden; position: absolute; z-index: 30; top: calc(100% + 9px); left: -14px; width: min(300px, 72vw);
+  box-sizing: border-box; text-align: left; white-space: normal; letter-spacing: 0 }
+.bub, [data-testid="stTooltipContent"] { padding: 13px 16px 14px; background: #fff; color: var(--encre); border: 1.5px solid var(--encre);
+  border-radius: 4px; box-shadow: 0 8px 24px rgb(18 32 63 / .18); font: 400 14px/1.45 "Instrument Sans", system-ui, sans-serif }
+[data-testid="stTooltipContent"] { max-width: 300px }
+[data-testid="stTooltipContent"] p { font-size: 14px }
+.bub em { display: block; font-style: normal; margin-top: 7px; color: var(--encre2) }
+.bub em:first-child { font-weight: 650; margin: 0 0 3px; color: var(--encre) }
+.tip:hover .bub, .tip:focus-within .bub { visibility: visible }
+.tip.r .bub { left: auto; right: -14px }
+.tip.up .bub { top: auto; bottom: calc(100% + 9px) }
+
 .st-key-page .legende { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--encre2) }
 .st-key-page .legende span { display: inline-flex; align-items: center; gap: 8px }
 .st-key-page .legende i { width: 22px; height: 13px; flex: none }
@@ -109,7 +128,7 @@
 .st-key-indicateurs button > div { justify-content: flex-start }
 .st-key-indicateurs button p { font-size: 15px; text-align: left }
 .st-key-indicateurs button[kind="tertiary"]:hover { background: var(--fond) }
-.st-key-indicateurs button[kind="primary"] { background: var(--bleu) !important; color: #fff }
+.st-key-indicateurs button[kind="primary"] { background: var(--bleu) !important; color: #fff !important }
 .st-key-territoire { padding: 26px 30px 28px 26px; gap: 18px }
 .st-key-chercher { padding: 18px 30px 22px 26px }
 .stHtml .valeur { font: 650 42px/1.05 var(--titre); letter-spacing: -.02em; color: var(--encre); margin-bottom: 8px }
@@ -187,13 +206,22 @@
 .st-key-page [class*="st-key-commune_choisie_"] { background: #FFF3CC }
 .st-key-page [class*="st-key-commune_"] button { justify-content: flex-start; min-height: 30px !important }
 .st-key-page [class*="st-key-commune_"] button > div { justify-content: flex-start }
-.pistes { background: var(--encre); padding: 22px 30px 26px 26px; display: flex; flex-direction: column; gap: 12px }
+.st-key-fragilites { gap: 10px 14px }
+.st-key-fragilites .stCheckbox { min-height: 44px; padding: 0 12px; background: #fff; border: 1.5px solid var(--encre); border-radius: 4px;
+  display: flex; align-items: center }
+.st-key-fragilites .stCheckbox:not(:has(input:checked)) { background: none; border-color: #8792A6 }
+.pistes { background: var(--encre); padding: 26px 32px 30px }
+.pistes > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px 36px; margin-top: 16px }
+.pistes span { color: var(--jaune); font-size: 14.5px }
+.pistes strong { display: block; font-size: 17px; margin: 3px 0 }
 .stHtml .pistes h2 { font: 700 26px/1.15 var(--titre); font-stretch: 85%; color: #fff }
 .pistes strong { color: #fff }
 .stHtml .pistes p { color: #D3DBEA; font-size: 14.5px }
 .st-key-ecarts { padding: 30px 32px 40px; border-top: 1px solid var(--filet) }
-.ecart { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 4fr) minmax(200px, 1.6fr); gap: 8px 28px; align-items: center;
+.ecart { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(0, 4fr) minmax(190px, 1.1fr) minmax(150px, .8fr); gap: 8px 28px; align-items: center;
   border-top: 1px solid var(--filet2); padding: 14px 0; color: var(--encre) }
+.ecart > div > strong { font-size: 18px }
+.stHtml .ecart .fragile { color: var(--rouille) }
 .traits { position: relative; height: 44px }
 .traits > * { position: absolute; top: 6px; bottom: 6px }
 .traits u { right: 0; top: 3px; bottom: 3px; background: #F9E3D6 }
@@ -201,6 +229,7 @@
 .traits b { top: 0; bottom: 0; width: 7px; margin-left: -3px; background: var(--jaune); border-inline: 2px solid var(--encre) }
 
 /* --- Données --- */
+.definitions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 10px 40px; max-width: 1180px }
 .st-key-filtres { padding: 24px 32px 28px 28px; gap: 18px }
 .st-key-profils button { min-height: 96px !important; justify-content: flex-start; align-items: flex-start; padding: 12px 14px }
 .st-key-profils button p { text-align: left; font-size: 14px; font-weight: 400; line-height: 1.4 }
@@ -212,6 +241,7 @@
 
 /* --- Petits écrans --- */
 @media (max-width: 760px) {
+  .tip.tip .bub { position: fixed; inset: auto 12px 12px; width: auto } /* .tip.tip : passe devant .tip.r et .tip.up */
   .st-key-entete, .st-key-bandeau, .st-key-fond_carte, .st-key-reponses, .st-key-courbe, .st-key-pieces, .st-key-avis,
   .st-key-chiffres, .st-key-tableau_comparer, .st-key-ecarts, .st-key-lignes, .st-key-filtres, .st-key-criteres,
   .st-key-territoire, .st-key-verdict { padding-inline: 16px }

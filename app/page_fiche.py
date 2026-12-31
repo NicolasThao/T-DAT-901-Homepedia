@@ -11,12 +11,14 @@ from carte import LIBELLES_SENTIMENT, SEUIL_AVIS, classe_sentiment, note_texte, 
 from donnees import THEMES as THEMES_AVIS
 from fiche_avis import themes_zone
 from indicateurs import INDICATEURS, SANS_DVF, THEMES, nombre, texte
-from interface import (EXEMPLE, departement, export, garder, image_zone, liste_departements, mention, mots_avis,
+from interface import (EXEMPLE, bulle, bulle_indicateur, departement, export, garder, image_zone, liste_departements, mention, mots_avis,
                        prix_par_pieces, selection, series_prix, tableau, zones, zones_sentiment)
 from nuage import nuage
 from scores import position
 
 MIN_MOTS = 5  # en dessous, pas de nuage
+MEDIANE = bulle("Médiane", "La valeur du département qui se trouve juste au milieu du classement.",
+                "La moitié des départements est au-dessus, l’autre moitié en dessous.")
 
 tab, regions = tableau("departement"), tableau("region").valeurs
 deps = tab.valeurs
@@ -66,7 +68,7 @@ with st.container(key="reponses"):
 col_courbe, col_pieces = st.columns([3, 2], gap=None)
 with col_courbe, st.container(key="courbe"):
     series = series_prix(list(deps.index))
-    st.html(f"<h2>Prix au m²{f' depuis {series.index[0]}' if len(series) else ''}</h2>")
+    st.html(f"<h2>Prix au m²{f' depuis {series.index[0]}' if len(series) else ''} {MEDIANE}</h2>")
     if code in series:
         comparaison = pd.DataFrame({z["nom"]: series[code], "Médiane des départements": series.median(axis=1)})
         fin = comparaison.iloc[-1]
@@ -135,15 +137,15 @@ with st.container(key="avis"):
 # --- Tous les chiffres ----------------------------------------------------------------------------
 with st.container(key="chiffres"):
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-        st.html(f"<h2>Tous les chiffres</h2><p>Du plus bas au plus haut des 96 départements. Le trait gris marque la "
-                f"médiane, le carré jaune {escape(z['nom'])}</p>", width=640)
+        st.html(f"<h2>Tous les chiffres</h2><p>Le carré jaune situe {escape(z['nom'])} parmi les 96 départements : à "
+                "gauche les valeurs les plus basses, à droite les plus hautes, au trait gris la médiane</p>", width=640)
         export("Télécharger la fiche", pd.DataFrame(
             [{"Indicateur": i.nom, "Valeur": z[i.cle], "Unité": i.unite,
               "Origine": "exemple" if i.cle in tab.exemples else "réel"} for i in INDICATEURS]), f"homepedia-{code}.csv")
 
     def ligne(i):
         repere = "" if pd.isna(z[i.cle]) else f'<b style="left:{3 + 94 * place[i.cle]:.1f}%"></b>'
-        return (f'<div class="chiffre" title="{i.definition}"><span>{i.nom} {mention(i.cle, tab)}</span>'
+        return (f'<div class="chiffre"><span>{i.nom} {bulle_indicateur(i.cle, "up")} {mention(i.cle, tab)}</span>'
                 f'<i class="axe">{repere}</i><strong>{texte(i.cle, z[i.cle])}</strong></div>')
 
     st.html('<div class="colonnes">' + "".join(

@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from indicateurs import CLES, PAR_CLE, texte
-from interface import export, ouvrir_fiche, tableau
+from interface import aide, export, ouvrir_fiche, tableau
 
 PRIX_MAX = 10_000
 tab = tableau("departement")
@@ -29,14 +29,18 @@ if "croiser_x" not in st.session_state:
     st.session_state.update(croiser_x="local", croiser_y="nv")
     effacer()
 
-with (st.container(key="bandeau"), st.container(key="croiser"),
-      st.container(key="question", horizontal=True, vertical_alignment="center")):
+with st.container(key="bandeau"):
+    zone_question = st.container(key="croiser")
+    zone_definitions = st.container()
+with zone_question, st.container(key="question", horizontal=True, vertical_alignment="center"):
     st.html("<h1>Croiser</h1>", width="content")
     x = st.selectbox("Premier indicateur", CLES, key="croiser_x", format_func=nom_exemple, width=500,
                      label_visibility="collapsed", persist_state="session")
     st.html('<p class="titre">et</p>', width="content")
     y = st.selectbox("Second indicateur", CLES, key="croiser_y", format_func=nom_exemple, width=500,
                      label_visibility="collapsed", persist_state="session")
+zone_definitions.html('<div class="definitions">' + "".join(
+    f"<p><strong>{PAR_CLE[c].nom}</strong><br>{PAR_CLE[c].definition} {PAR_CLE[c].lecture}</p>" for c in (x, y)) + "</div>")
 
 col_graphe, col_filtres = st.columns([62, 38], gap=None)
 
@@ -123,7 +127,7 @@ with st.container(key="lignes"):
             width="stretch", height=430, key="table_donnees", placeholder="—",
             on_select="rerun", selection_mode="single-row",
             column_config={"nom": st.column_config.TextColumn("Département", pinned=True, width=190), **{
-                c: st.column_config.NumberColumn(tab.libelle(c), help=PAR_CLE[c].definition,
+                c: st.column_config.NumberColumn(tab.libelle(c), help=aide(c),
                                                  format="localized")
                 for c in colonnes}})
         rangs = [r for r in choix.selection.rows if r < len(lignes)]

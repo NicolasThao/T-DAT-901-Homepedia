@@ -79,9 +79,10 @@ with st.container(key="tableau_comparer"):
         if distinguer and i in proches:
             continue
         meilleure = {1: choix[i.cle].max(), -1: choix[i.cle].min(), 0: None}[i.sens]
-        lignes += (f'<tr><th scope="row"><strong>{i.nom} {mention(i.cle, tab)}</strong><span>{i.definition}</span></th>'
+        lignes += (f'<tr><th scope="row"><strong>{i.nom} {mention(i.cle, tab)}</strong><span>{i.definition} {i.lecture}</span></th>'
                    + "".join(cellule(i, c, meilleure) for c in codes) + "</tr>")
-    st.html(f'<div class="defile"><table class="comparatif"><thead><tr><th scope="col">La meilleure valeur est surlignée</th>'
+    st.html(f'<div class="defile"><table class="comparatif"><thead><tr><th scope="col">La meilleure valeur est surlignée. La barre '
+            "situe la zone parmi les départements : vide pour le plus bas, pleine pour le plus haut.</th>"
             f"{entetes}</tr></thead><tbody>{lignes}</tbody></table></div>")
     with st.container(horizontal=True, vertical_alignment="center"):
         st.html("<p>Ouvrir la fiche</p>", width="content")
