@@ -2,6 +2,13 @@
 
 Source complémentaire au Follow-up 1 (KaDo + DVF). Documente la collecte d'un échantillon d'annonces de vente immobilière pour le projet Homepedia, réutilisable telle quelle dans le rapport final.
 
+> **Depuis le 2026-12-31**, la collecte tourne aussi sur OVHcloud et le tirage se fait **par département** (40 logements,
+> maison, appartement ou immeuble) au lieu de 500 annonces au hasard : les sections 3 à 6 décrivent le lot du 2026-09-21.
+> Ce qui change : ~3 700 pages au lieu de 515, au même rythme (1 requête/s, sans parallélisme) ; reprise sans doublon ;
+> téléphone et e-mail de l'agence ne sont plus gardés, ceux écrits dans les descriptions sont masqués ; `parser.py` est
+> réuni à `collecte.py` (une action OVHcloud = un seul fichier). Comme chaque département compte autant d'annonces,
+> une moyenne nationale ou régionale doit être pondérée par `nb_logements_departement`. `robots.txt` relu à cette date.
+
 ---
 
 ## 1. Source
@@ -46,7 +53,7 @@ Résultat : **aucun blocage rencontré** (0 erreur 403/429/CAPTCHA) sur les 515 
 4. **Nettoyage** — déduplication sur l'identifiant Orpi, conversion DPE/GES (indice numérique 1-7 → lettre A-G), calcul du prix au m², détection des annonces hors périmètre France.
 5. **Vérification de cohérence** — comparaison croisée code postal / code département, recoupement avec le texte de l'annonce pour valider le mapping DPE (`DPE C` dans le texte ↔ `consumptionIndex: 3` dans le JSON, confirmé sur plusieurs exemples).
 
-Scripts : `scraping/orpi/explore.py` (reconnaissance), `parser.py` (extraction), `collecte.py` (pipeline), `nettoyage.py` (structuration).
+Scripts : `scraping/orpi/explore.py` (reconnaissance), `collecte.py` (extraction et collecte), `nettoyage.py` (structuration).
 
 ---
 

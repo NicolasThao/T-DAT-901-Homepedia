@@ -9,7 +9,7 @@ Ce dépôt contient :
 | Dossier | Contenu |
 |---|---|
 | `bootstrap/` | Exercices du bootstrap : 3 jobs PySpark sur les ventes immobilières, modélisation en étoile de KaDo |
-| `scraping/orpi/` | Collecte de 500 annonces de vente Orpi |
+| `scraping/orpi/` | Collecte des annonces de vente Orpi, par département (poste ou OVHcloud) |
 | `db/` | Bases PostgreSQL/PostGIS + MongoDB (Docker), chargements et contrôles |
 | `jobs/` | Jobs Spark de l'app : prix au m² médian par commune, département, région |
 | `pipelines/` | Pipelines Spark déployés sur OVHcloud Data Platform (bronze → argent → or), cf. [`docs/deploiement_ovh.md`](docs/deploiement_ovh.md) |
@@ -190,7 +190,7 @@ Après le chemin A. Il faut ~10 Go de disque et, pour Spark, 5 Go de mémoire li
 .venv\Scripts\python db\telecharger_dvf.py    # DVF géolocalisées 2022-2025 (Etalab, ~415 Mo) -> db/data/dvf/
 .venv\Scripts\python db\load_dvf.py           # ventes (~8 min par année)
 
-# Annonces Orpi (section 5) et KaDo (KaDo.csv du Sharepoint, section 1)
+# Annonces Orpi (récupérer et nettoyer d'abord le lot, section 5) et KaDo (KaDo.csv du Sharepoint, section 1)
 .venv\Scripts\python db\load_postgres.py      # annonces Orpi
 .venv\Scripts\python db\load_mongo.py         # annonces Orpi brutes dans MongoDB
 .venv\Scripts\python db\load_kado.py          # KaDo en schéma en étoile (~4 min)
@@ -243,7 +243,7 @@ L'app s'ouvre sur « Où ouvrir ».
 | Fiche, Comparer | `page_fiche.py`, `page_comparer.py` | Un département en détail ; jusqu'à cinq côte à côte |
 | Données | `page_donnees.py` | Croiser deux indicateurs, filtrer, exporter ; liens vers les pages Prix et Avis détaillées |
 
-**Valeurs d'exemple** : un indicateur dont la table n'est pas encore remplie est **inventé** (`indicateurs.py`) et porte la mention « exemple » à l'écran et dans les exports. L'en-tête en donne la liste. Dès que `indicateurs_socio_eco`, `indicateurs_marche` ou `indicateurs_logement` contient des valeurs, l'indicateur devient réel sans toucher au code (cache d'une heure : relancer l'app pour le voir tout de suite). Avec toutes les tables chargées, il ne reste que « annonces à rénover » en exemple (connu par région seulement, vue `indicateurs_annonces`). Sur la fiche, la répartition du prix du T1 au T5+ suit la même règle. Ne jamais citer une valeur d'exemple comme un résultat.
+**Valeurs d'exemple** : un indicateur dont la table n'est pas encore remplie est **inventé** (`indicateurs.py`) et porte la mention « exemple » à l'écran et dans les exports. L'en-tête en donne la liste. Dès que `indicateurs_socio_eco`, `indicateurs_marche` ou `indicateurs_logement` contient des valeurs, l'indicateur devient réel sans toucher au code (cache d'une heure : relancer l'app pour le voir tout de suite). Avec toutes les tables chargées, il ne reste que « annonces à rénover » en exemple, tant que le lot Orpi par département n'est pas chargé (section 5, vue `indicateurs_annonces`). Sur la fiche, la répartition du prix du T1 au T5+ suit la même règle. Ne jamais citer une valeur d'exemple comme un résultat.
 
 **Nuage de mots de la fiche** : compté dans les vrais textes d'avis (MongoDB, collection `avis`), sur les mêmes avis que les autres chiffres de la section. Les mots bruts les plus fréquents étant « merci » et « bonjour », on compte une liste choisie de mots du cadre de vie (`mots.py`, à compléter au besoin). Un mot compte une fois par avis et s'affiche à partir de 5 avis ; sa couleur vient du ton des avis qui le citent, car la note porte sur l'avis entier. Si MongoDB est arrêté, la fiche s'affiche sans le nuage.
 
@@ -270,14 +270,19 @@ Après une modification d'un module de `app/` (tout sauf les `page_*.py` et `sty
 
 ---
 
-## 5. Scraping Orpi (optionnel)
+## 5. Annonces Orpi
 
-Le front n'en a pas besoin. Les 500 annonces ne sont pas dans git : demander à Nicolas le dossier `scraping/orpi/data/orpi/`, seul moyen d'avoir les mêmes. Une nouvelle collecte donne d'autres annonces :
+Le collecteur `scraping/orpi/collecte.py` tire au hasard 40 logements par département dans le sitemap officiel (~3 700 pages, 1 requête/s, ~1 h 40). Il tourne sur OVHcloud, workflow `collecte-annonces` ([`docs/deploiement_ovh.md`](docs/deploiement_ovh.md), section 2). Pour charger le résultat, bases démarrées et référentiel chargé (section 3) :
 
 ```powershell
-cd scraping\orpi
-..\..\.venv\Scripts\python collecte.py --n 500 --seed 42 --out data/orpi/listings_raw.jsonl   # ~10 min (1 requête/s)
-..\..\.venv\Scripts\python nettoyage.py                                                 # -> data/orpi/listings_clean.csv
+.venv\Scripts\python db\ovh.py recuperer --annonces   # bucket -> scraping/orpi/data/orpi/listings_raw.jsonl (lot précédent gardé à côté)
+.venv\Scripts\python scraping\orpi\nettoyage.py      # -> listings_clean.csv
+.venv\Scripts\python db\load_postgres.py             # annonces et agences (remplace le lot précédent)
+.venv\Scripts\python db\load_mongo.py                # annonces brutes
 ```
 
-Règles de collecte (robots.txt, rythme, User-Agent) : [`scraping/orpi/docs/methodologie.md`](scraping/orpi/docs/methodologie.md).
+Sans OVHcloud, remplacer la première ligne par `.venv\Scripts\python scraping\orpi\collecte.py` (`--limite 10` pour un essai). Une collecte interrompue reprend sans doublon.
+
+« Annonces à rénover » devient une vraie valeur dans l'app quand un département atteint 30 annonces. Avec 40 annonces, elle est connue **à environ 10 points près** : ne pas s'en servir pour départager deux départements ; la région, sur plusieurs centaines d'annonces, est plus sûre.
+
+Règles de collecte (robots.txt, rythme, User-Agent, contacts masqués) : [`scraping/orpi/docs/methodologie.md`](scraping/orpi/docs/methodologie.md). Tests : `python -m pytest scraping/orpi`.

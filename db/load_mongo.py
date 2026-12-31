@@ -7,7 +7,7 @@ Un document = une annonce telle que scrapée + le lien avec PostgreSQL :
 Le téléphone et l'e-mail de l'agence ne sont pas chargés (même règle que PostgreSQL).
 Le champ nlp est vide : il recevra le sentiment et les thèmes, sans changer la structure.
 
-Rejouable : remplacement par _id (upsert), les index sont recréés sans effet s'ils existent.
+Rejouable : remplacement par _id (upsert), annonces absentes du fichier supprimées, les index sont recréés sans effet s'ils existent.
 
 Usage : python db/load_mongo.py
 """
@@ -53,9 +53,10 @@ def main():
 
     collection = mongo()[COLLECTION]
     collection.bulk_write([pymongo.ReplaceOne({"_id": d["_id"]}, d, upsert=True) for d in documents])
+    supprimes = collection.delete_many({"_id": {"$nin": [d["_id"] for d in documents]}}).deleted_count
     collection.create_index("code_insee")
     collection.create_index([("description", pymongo.TEXT)], default_language="french", name="texte_description")
-    print(f"Mongo : {len(documents)} annonces dans {COLLECTION}, "
+    print(f"Mongo : {len(documents)} annonces dans {COLLECTION}, {supprimes} d'un lot précédent supprimées, "
           f"{sum(d['code_insee'] is None for d in documents)} sans code INSEE")
 
 

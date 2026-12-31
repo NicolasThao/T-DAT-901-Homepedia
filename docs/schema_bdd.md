@@ -75,7 +75,7 @@ erDiagram
     }
     annonce {
         bigint id_orpi PK "cle partagee avec MongoDB"
-        text reference UK
+        text reference
         text url
         text type_bien
         int prix
@@ -195,7 +195,7 @@ Le fichier a une ligne par lot, par local ou par nature de culture d'une parcell
 | `annonce` | B-tree `code_insee` | Annonces d'une commune, jointure avec DVF |
 | `annonce` | B-tree `type_bien`, `agence_id` | Filtre par type, annonces d'une agence |
 | `annonce` | GiST `position` | Annonces dans un rayon ou un contour |
-| `annonce`, `agence` | unique `reference` ; unique `(nom, adresse)` | Idempotence du chargement |
+| `agence` | unique `(nom, adresse)` | Idempotence du chargement |
 
 La colonne `commune.centre` n'a pas d'index : elle sert à l'affichage, pas à la recherche.
 
@@ -300,7 +300,7 @@ Règles de standardisation (appliquées par l'étape argent) :
 | `densite_ventes` | maille de 0,02°, année | ventes de logements (carte de chaleur) | idem, même lot |
 | `indicateurs_logement` | zone | DPE et passoires (F, G), maisons exposées aux argiles | `db/load_logement.py` |
 | `annonce.a_renover` | annonce | la description annonce des travaux à faire | `db/load_postgres.py` |
-| `indicateurs_annonces` (vue) | région | part des annonces à rénover | — |
+| `indicateurs_annonces` (vue) | département, région | part des annonces à rénover (30 annonces au moins ; région pondérée par `annonce.nb_logements_departement`) | — |
 | `indicateurs_zone` (vue) | zone | tous les indicateurs de la dernière année côte à côte, dont `effort_annees` et `ventes_km2` | — |
 | `criteres_franchises` (vue) | zone | cinq critères entre 0 et 1 (rang dans l'échelle) ; les poids sont choisis dans l'app | — |
 
@@ -309,7 +309,8 @@ Règles de standardisation (appliquées par l'étape argent) :
 - **Locaux d'activité** : DVF réunit commerces, bureaux et industrie ; ce n'est pas un prix des seuls commerces.
 - **Passoires** : part des logements diagnostiqués depuis juillet 2021, pas de tout le parc ; très peu de DPE outre-mer.
 - **Argiles** : zonage de 2019, métropole seulement.
-- **Annonces à rénover** : 446 logements en tout, donc une tendance par région, rien de plus fin.
+- **Annonces à rénover** : échantillon d'environ 40 logements par département, donc à ± 10 points près ; la région est plus sûre.
+  Lot de septembre 2026 (446 logements tirés au hasard) : région seulement.
 - **Taux d'effort** : années de niveau de vie médian (par personne, au sens de l'INSEE) pour payer un bien au prix
   médian ; ce n'est pas la part du revenu consacrée à un crédit.
 - **Communes fusionnées** (code INSEE disparu) : comptées au département et à la région, pas à la commune.

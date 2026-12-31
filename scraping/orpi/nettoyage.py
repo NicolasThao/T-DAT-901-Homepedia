@@ -51,15 +51,10 @@ def nettoyer(df: pd.DataFrame) -> pd.DataFrame:
         df.loc[surface_ok, "prix"] / df.loc[surface_ok, "surface_habitable_m2"]
     ).round(2)
 
-    # Departement Orpi : numerique (1-95 metropole, 971-976 DOM, 201/202
-    # Corse). Detecte les annonces hors de ces plages (ex. 2 annonces
-    # "Ile Maurice", departement_code=10000001 - hors perimetre "marche
-    # du logement francais" du sujet, a exclure des analyses).
-    dept_num = pd.to_numeric(df["departement_code"], errors="coerce")
-    df["departement_valide_france"] = (
-        dept_num.between(1, 95) | dept_num.between(971, 976) | dept_num.isin([201, 202])
-    )
+    # Hors de France : Orpi met 00000 ou rien comme code postal (Ile Maurice). Le departement ne suffit pas : il
+    # manque sur des annonces francaises (vu en Corse le 2026-12-31).
     df["code_postal"] = df["code_postal"].astype(str).str.zfill(5)
+    df["departement_valide_france"] = df["code_postal"].str.fullmatch(r"(?!00)\d{5}")
 
     # Prix a 0 : legitime pour les programmes neufs (lots multiples, pas de
     # prix unique) - on le marque explicitement plutot que de le traiter
@@ -82,11 +77,12 @@ def nettoyer(df: pd.DataFrame) -> pd.DataFrame:
         "code_postal", "commune", "departement_code", "departement_nom",
         "departement_valide_france", "region_nom", "longitude", "latitude",
         "description", "description_longueur", "date_mise_en_marche",
-        "agence_nom", "agence_telephone", "agence_email", "agence_adresse",
+        "agence_nom", "agence_adresse",
         "agence_note", "agence_nb_avis",
         "commune_texte", "departement_texte",
+        "nb_logements_departement",  # absent (vide) du lot de septembre 2026, tire sans departement
     ]
-    df = df[colonnes_ordre]
+    df = df.reindex(columns=colonnes_ordre)
 
     print(f"Doublons supprimes : {n_doublons}")
     return df
