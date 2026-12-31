@@ -274,11 +274,16 @@ def check_contours(cur):
 
 # Recalcul indépendant (SQL pur) des indicateurs écrits par Spark (jobs/indicateurs_prix.py en local,
 # pipelines/prix/ sur OVHcloud, chargés par db/ovh.py) : médiane, déciles, quartiles, valeur et surface médianes
+# Prix par nombre de pièces : tableaux [t1..t5], 5 = 5 pièces et plus
+PAR_PIECES = ", ".join(f"percentile_cont(0.5) WITHIN GROUP (ORDER BY prix_m2) FILTER (WHERE pieces = {t})" for t in range(1, 6))
+NB_PIECES = ", ".join(f"count(*) FILTER (WHERE pieces = {t})" for t in range(1, 6))
+
 INDICATEURS_SQL = """
 WITH v AS (
     SELECT m.code_insee, c.code_departement, d.code_region,
            extract(year FROM m.date_mutation)::int AS periode, t.type_local, m.prix_m2::float8 AS prix_m2,
-           m.valeur_fonciere::float8 AS valeur, m.surface_bati_m2::float8 AS surface
+           m.valeur_fonciere::float8 AS valeur, m.surface_bati_m2::float8 AS surface,
+           CASE WHEN m.nb_pieces >= 1 THEN least(m.nb_pieces, 5) END AS pieces
     FROM mutation_dvf m
     JOIN commune c ON c.code_insee = m.code_insee
     JOIN departement d ON d.code_departement = c.code_departement
@@ -286,24 +291,14 @@ WITH v AS (
     WHERE NOT m.hors_marche AND NOT m.prix_m2_douteux AND m.nb_logements = 1
       AND m.type_local IN ('Maison', 'Appartement') AND m.prix_m2 BETWEEN 200 AND 30000
 )
-SELECT 'commune', code_insee, type_local, periode,
+""" + "\nUNION ALL\n".join(f"""
+SELECT '{niveau}', {code}, type_local, periode,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY prix_m2), count(*),
        percentile_cont(ARRAY[0.1, 0.25, 0.75, 0.9]) WITHIN GROUP (ORDER BY prix_m2),
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY valeur), percentile_cont(0.5) WITHIN GROUP (ORDER BY surface)
-FROM v GROUP BY 2, 3, 4
-UNION ALL
-SELECT 'departement', code_departement, type_local, periode,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY prix_m2), count(*),
-       percentile_cont(ARRAY[0.1, 0.25, 0.75, 0.9]) WITHIN GROUP (ORDER BY prix_m2),
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY valeur), percentile_cont(0.5) WITHIN GROUP (ORDER BY surface)
-FROM v GROUP BY 2, 3, 4
-UNION ALL
-SELECT 'region', code_region, type_local, periode,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY prix_m2), count(*),
-       percentile_cont(ARRAY[0.1, 0.25, 0.75, 0.9]) WITHIN GROUP (ORDER BY prix_m2),
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY valeur), percentile_cont(0.5) WITHIN GROUP (ORDER BY surface)
-FROM v GROUP BY 2, 3, 4
-"""
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY valeur), percentile_cont(0.5) WITHIN GROUP (ORDER BY surface),
+       ARRAY[{PAR_PIECES}], ARRAY[{NB_PIECES}]
+FROM v GROUP BY 2, 3, 4""" for niveau, code in (("commune", "code_insee"), ("departement", "code_departement"),
+                                               ("region", "code_region")))
 
 
 def check_indicateurs(cur):
@@ -322,14 +317,21 @@ def check_indicateurs(cur):
                count(*) FILTER (WHERE abs(i.prix_m2_d1 - s.p[1]) > 0.01 OR abs(i.prix_m2_q1 - s.p[2]) > 0.01
                                    OR abs(i.prix_m2_q3 - s.p[3]) > 0.01 OR abs(i.prix_m2_d9 - s.p[4]) > 0.01
                                    OR abs(i.valeur_mediane - s.val) > 0.01 OR abs(i.surface_mediane - s.surf) > 0.01)
-                   AS kpi_differents
-        FROM ({INDICATEURS_SQL}) AS s(niveau_geo, code_geo, type_local, periode, med, nb, p, val, surf)
+                   AS kpi_differents,
+               count(*) FILTER (WHERE i.nb_t1 IS NULL) AS pieces_manquantes,
+               count(*) FILTER (WHERE ARRAY[i.nb_t1, i.nb_t2, i.nb_t3, i.nb_t4, i.nb_t5]::bigint[] <> s.nbt
+                   OR EXISTS (SELECT 1 FROM unnest(ARRAY[i.prix_m2_t1, i.prix_m2_t2, i.prix_m2_t3, i.prix_m2_t4,
+                                                         i.prix_m2_t5], s.medt) AS x(a, b)
+                              WHERE (a IS NULL) <> (b IS NULL) OR abs(a - b) > 0.01)) AS pieces_differentes
+        FROM ({INDICATEURS_SQL}) AS s(niveau_geo, code_geo, type_local, periode, med, nb, p, val, surf, medt, nbt)
         FULL JOIN indicateurs_prix i USING (niveau_geo, code_geo, type_local, periode)""").fetchone()
     controle("indicateurs Spark = recalcul SQL (toutes zones, médianes à 0,01 € près)",
              ecarts[:4] == (0, 0, 0, 0),
              "absents {}, en trop {}, comptes différents {}, médianes différentes {}".format(*ecarts[:4]))
     controle("déciles, quartiles, valeur et surface médianes = recalcul SQL (toutes zones)",
-             ecarts[4:] == (0, 0), "manquants {}, différents {}".format(*ecarts[4:]))
+             ecarts[4:6] == (0, 0), "manquants {}, différents {}".format(*ecarts[4:6]))
+    controle("prix du T1 au T5+ = recalcul SQL (toutes zones)", ecarts[6:] == (0, 0),
+             "manquants {}, différents {}".format(*ecarts[6:]))
     source = cur.execute("SELECT string_agg(DISTINCT _source || ' / lot ' || coalesce(_batch_id, '?'), ', ') "
                          "FROM indicateurs_prix").fetchone()[0]
     print(f"       (provenance des indicateurs : {source})")
@@ -347,11 +349,85 @@ def check_indicateurs(cur):
              paris6 is not None and 10_000 <= paris6[0] <= 20_000, f"{paris6[0] if paris6 else None:.0f} €/m²")
 
 
+def check_marche(cur):
+    """Ventes de logements, neuf et densité : recalcul SQL. Locaux et terrains : pipelines/prix/parite_marche.py."""
+    ecarts = cur.execute("""
+        WITH v AS (
+            SELECT m.code_insee, c.code_departement, d.code_region, extract(year FROM m.date_mutation)::int AS periode,
+                   (m.nature_mutation LIKE 'Vente en l%tat futur%')::int AS neuf, m.position IS NOT NULL AS place
+            FROM mutation_dvf m JOIN commune c ON c.code_insee = m.code_insee
+            JOIN departement d ON d.code_departement = c.code_departement
+            WHERE NOT m.hors_marche AND (m.nb_logements >= 1
+                  OR (m.type_local IS NULL AND m.nature_mutation LIKE 'Vente en l%tat futur%'))
+        ), s AS (
+            SELECT z.niveau_geo, z.code_geo, periode, count(*) AS nb, sum(neuf) AS neuf
+            FROM v CROSS JOIN LATERAL (VALUES ('commune', code_insee::text), ('departement', code_departement),
+                                              ('region', code_region)) AS z(niveau_geo, code_geo)
+            GROUP BY 1, 2, 3
+        )
+        SELECT count(*), count(*) FILTER (WHERE coalesce(i.nb_ventes_logements, 0) <> coalesce(s.nb, 0)
+                                             OR coalesce(i.nb_ventes_neuf, 0) <> coalesce(s.neuf, 0)),
+               (SELECT count(*) FROM v WHERE place) - (SELECT coalesce(sum(nb_ventes), 0) FROM densite_ventes)
+        FROM s FULL JOIN indicateurs_marche i USING (niveau_geo, code_geo, periode)""").fetchone()
+    controle("ventes de logements et neuf = recalcul SQL (toutes zones, toutes années)",
+             ecarts[0] > 0 and ecarts[1] == 0, f"{ecarts[0]} zones, {ecarts[1]} différentes")
+    controle("carte de chaleur : toutes les ventes de logements placées, une fois", ecarts[2] == 0, f"écart {ecarts[2]}")
+    if cur.execute("SELECT bool_or(_source = 'dvf') FROM indicateurs_prix").fetchone()[0]:
+        print("       (prix écrits par le job local : lot distinct de celui du marché, normal)")
+        return
+    lots = cur.execute("""SELECT array_agg(DISTINCT l) FROM (SELECT _batch_id FROM indicateurs_prix UNION
+                          SELECT _batch_id FROM indicateurs_marche UNION SELECT _batch_id FROM densite_ventes) t(l)""").fetchone()[0]
+    controle("prix, marché et densité : même lot", lots is not None and len(lots) == 1, str(lots))
+
+
+def check_logement(cur):
+    totaux = {n: v for n, *v in cur.execute("""
+        SELECT niveau_geo, sum(nb_dpe), sum(nb_passoires), sum(nb_maisons), sum(nb_maisons_argiles)
+        FROM indicateurs_logement GROUP BY 1""")}
+    controle("logement : mêmes totaux DPE et argiles au département et à la région",
+             "region" in totaux and totaux["departement"] == totaux["region"], str(totaux.get("region")))
+    fichiers = sorted((DB_DIR.parent / "data/lac/bronze/socio_eco/dpe").glob("dpe_communes.jsonl"))
+    if fichiers:
+        source = sum(json.loads(l)["reponse"]["total"] for l in fichiers[0].open(encoding="utf-8"))
+        controle("logement : aucun DPE de la source perdu", "region" in totaux and totaux["region"][0] == source,
+                 f"{totaux.get('region', [0])[0]} / {source}")
+    # Repère publié par le SDES : 10,4 millions de maisons en exposition moyenne ou forte
+    argiles = totaux.get("region", [0] * 4)[3] or 0
+    controle("repère SDES : environ 10,4 millions de maisons exposées aux argiles", 10_350_000 <= argiles <= 10_450_000,
+             f"{argiles}")
+    hors = cur.execute("""SELECT count(*) FROM indicateurs_logement WHERE nb_passoires > nb_dpe OR nb_maisons_argiles > nb_maisons
+                          OR part_passoires NOT BETWEEN 0 AND 1 OR part_maisons_argiles NOT BETWEEN 0 AND 1""").fetchone()[0]
+    controle("logement : parts entre 0 et 1", hors == 0, f"{hors} zones hors bornes")
+
+
+def check_zone(cur):
+    n, zones, revenus = cur.execute("""SELECT count(*), count(DISTINCT (niveau_geo, code_geo)), count(effort_annees)
+                                       FROM indicateurs_zone""").fetchone()
+    attendu = cur.execute("""SELECT (SELECT count(*) FROM commune) + (SELECT count(*) FROM departement)
+                                  + (SELECT count(*) FROM region)""").fetchone()[0]
+    controle("vue indicateurs_zone : une ligne par zone du référentiel", n == zones == attendu, f"{n} / {attendu}")
+    controle("taux d'effort calculé (données INSEE et prix croisées)", revenus > 10_000, f"{revenus} zones")
+    n, hors = cur.execute("""SELECT count(*), count(*) FILTER (WHERE least(critere_population, critere_niveau_vie,
+        critere_dynamisme, critere_cout_locaux, critere_argiles) < 0 OR greatest(critere_population, critere_niveau_vie,
+        critere_dynamisme, critere_cout_locaux, critere_argiles) > 1) FROM criteres_franchises
+        WHERE niveau_geo = 'commune'""").fetchone()
+    controle("critères du score franchises : communes classées, valeurs entre 0 et 1", n > 500 and hors == 0,
+             f"{n} communes, {hors} hors bornes")
+    n = cur.execute("""SELECT count(*) FROM criteres_franchises f JOIN commune c ON c.code_insee = f.code_geo
+                       WHERE f.niveau_geo = 'commune' AND c.code_commune_parent IS NOT NULL""").fetchone()[0]
+    controle("score franchises : arrondissements de Paris, Lyon et Marseille classés", n >= 40, f"{n} / 45")
+    n, renover = cur.execute("SELECT count(a_renover), count(*) FILTER (WHERE a_renover) FROM annonce").fetchone()
+    controle("annonces à rénover repérées dans les descriptions", 0 < renover < n, f"{renover} / {n}")
+
+
 def main():
     with postgres() as conn, conn.cursor() as cur:
         check_referentiel(cur)
         check_contours(cur)
         check_indicateurs(cur)
+        check_marche(cur)
+        check_logement(cur)
+        check_zone(cur)
         check_dvf(cur)
         check_orpi(cur)
         check_mongo(cur)

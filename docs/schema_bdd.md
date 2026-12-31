@@ -290,3 +290,26 @@ Règles de standardisation (appliquées par l'étape argent) :
 - Reddit : rattachement par le subreddit (r/Nantes → 44109, r/Bretagne → région 53) ; posts gardés s'ils parlent de
   cadre de vie (même liste de mots que le collecteur) ; « [deleted] » / « [removed] » → texte vide ; une partie des
   posts des grandes villes est en anglais (touristes) : la langue sera détectée à l'étape NLP.
+
+## 8. Indicateurs du marché, du logement et croisements (2026-12-31)
+
+| Table ou vue | Une ligne par | Contenu | Écrite par |
+|---|---|---|---|
+| `indicateurs_prix` (ajout) | zone, type, année | `prix_m2_t1` à `t5`, `nb_t1` à `t5` (5 = 5 pièces et plus) | `pipelines/prix/`, puis `db/ovh.py recuperer` |
+| `indicateurs_marche` | zone, année | ventes de logements et part du neuf, locaux d'activité, terrains à bâtir | idem, même lot |
+| `densite_ventes` | maille de 0,02°, année | ventes de logements (carte de chaleur) | idem, même lot |
+| `indicateurs_logement` | zone | DPE et passoires (F, G), maisons exposées aux argiles | `db/load_logement.py` |
+| `annonce.a_renover` | annonce | la description annonce des travaux à faire | `db/load_postgres.py` |
+| `indicateurs_annonces` (vue) | région | part des annonces à rénover | — |
+| `indicateurs_zone` (vue) | zone | tous les indicateurs de la dernière année côte à côte, dont `effort_annees` et `ventes_km2` | — |
+| `criteres_franchises` (vue) | zone | cinq critères entre 0 et 1 (rang dans l'échelle) ; les poids sont choisis dans l'app | — |
+
+À dire quand on montre ces chiffres :
+- **Neuf** : vente en l'état futur d'achèvement. DVF n'y décrit presque jamais le logement, donc pas de prix au m² du neuf.
+- **Locaux d'activité** : DVF réunit commerces, bureaux et industrie ; ce n'est pas un prix des seuls commerces.
+- **Passoires** : part des logements diagnostiqués depuis juillet 2021, pas de tout le parc ; très peu de DPE outre-mer.
+- **Argiles** : zonage de 2019, métropole seulement.
+- **Annonces à rénover** : 446 logements en tout, donc une tendance par région, rien de plus fin.
+- **Taux d'effort** : années de niveau de vie médian (par personne, au sens de l'INSEE) pour payer un bien au prix
+  médian ; ce n'est pas la part du revenu consacrée à un crédit.
+- **Communes fusionnées** (code INSEE disparu) : comptées au département et à la région, pas à la commune.

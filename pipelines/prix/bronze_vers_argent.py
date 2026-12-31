@@ -10,6 +10,9 @@ contrôlée par pipelines/prix/parite_argent.py :
 - vente sur plusieurs communes : la commune du logement s'il y en a un ;
 - logement = (parcelle, type, surface, pièces, lot), compté sur UNE nature de culture (le max) ;
 - surface de terrain sommée sur les (parcelle, culture) distincts ;
+- locaux d'activité (« Local industriel. commercial ou assimilé ») : comptés comme les logements ;
+- terrain_a_batir : aucun bâti, toutes les parcelles en nature de culture « terrains à bâtir » (AB) ;
+  ces trois colonnes n'existent que dans le lac, parité contrôlée par pipelines/prix/parite_marche.py ;
 - prix au m² arrondi au centime comme la colonne générée PostgreSQL ; douteux si logements à plusieurs adresses.
 
 Un seul fichier, sans import local : c'est la forme d'une action « Custom PySpark » d'OVHcloud Data Platform.
@@ -28,6 +31,7 @@ ANNEES_DEFAUT = "2022,2023,2024,2025"  # HOMEPEDIA_ANNEES : à régler sur les 3
 SOURCE = "dvf-geolocalisees-etalab"
 MARCHE = ["Vente", "Vente en l'état futur d'achèvement"]
 LOGEMENT = ["Maison", "Appartement"]
+TERRAIN_A_BATIR = "AB"  # code_nature_culture
 
 
 # --- Accès au lac (bloc identique dans chaque étape : une action OVH ne peut pas importer un autre fichier) ---
@@ -118,9 +122,24 @@ def lire_bronze(spark, url):
     )
 
 
+def unites(brut, filtre):
+    """Une ligne par local type (cle_local) ; n = locaux identiques (lignes pour une même nature de culture)."""
+    cles = ["annee", "cle"]
+    par_culture = (brut.filter(filtre)
+                   .groupBy(*cles, "cle_local", "culture")
+                   .agg(F.count(F.lit(1)).alias("n"), F.min("adresse").alias("adresse"),
+                        F.min("surface_bati").alias("surface_bati"), F.min("nb_pieces").alias("nb_pieces"),
+                        F.avg("lon").alias("lon"), F.avg("lat").alias("lat")))
+    return (par_culture.groupBy(*cles, "cle_local")
+            .agg(F.max("n").alias("n"), F.min("adresse").alias("adresse"),
+                 F.min("surface_bati").alias("surface_bati"), F.min("nb_pieces").alias("nb_pieces"),
+                 F.avg("lon").alias("lon"), F.avg("lat").alias("lat")))
+
+
 def ventes(brut, communes):
     """Agrégation par vente : traduction ligne à ligne de la requête AGREGATION de db/load_dvf.py."""
     est_logement = F.col("type_local").isin(LOGEMENT)
+    est_activite = F.col("type_local").startswith("Local")
     cles = ["annee", "cle"]
 
     m = brut.groupBy(*cles).agg(
@@ -134,37 +153,33 @@ def ventes(brut, communes):
         F.avg("lon").alias("lon_toutes"), F.avg("lat").alias("lat_toutes"),
         F.countDistinct(F.when(est_logement, F.col("type_local"))).alias("nb_types_logement"),
         F.max(F.when(est_logement, F.col("type_local"))).alias("type_logement"),
-        F.max(F.when(F.col("type_local").startswith("Local"), F.col("type_local"))).alias("type_local_pro"),
+        F.max(F.when(est_activite, F.col("type_local"))).alias("type_local_pro"),
         F.max("type_local").alias("type_autre"),
+        F.min((F.col("type_local").isNull() & F.col("culture").eqNullSafe(TERRAIN_A_BATIR)).cast("int"))
+         .cast("boolean").alias("terrain_a_batir"),
     ).select(
         *cles, "date_mutation", "valeur_fonciere", "nature_mutation", "code_insee_source", "nb_lignes_source",
-        "lon_toutes", "lat_toutes",
+        "lon_toutes", "lat_toutes", "terrain_a_batir",
         F.when(F.col("nb_types_logement") > 1, F.lit("Mixte"))
          .otherwise(F.coalesce("type_logement", "type_local_pro", "type_autre")).alias("type_local"),
     )
 
-    # Un groupe = un logement type ; n = logements identiques (lignes pour une même nature de culture)
-    par_culture = (brut.filter(est_logement)
-                   .groupBy(*cles, "cle_local", "culture")
-                   .agg(F.count(F.lit(1)).alias("n"), F.min("adresse").alias("adresse"),
-                        F.min("surface_bati").alias("surface_bati"), F.min("nb_pieces").alias("nb_pieces"),
-                        F.avg("lon").alias("lon"), F.avg("lat").alias("lat")))
-    locaux = (par_culture.groupBy(*cles, "cle_local")
-              .agg(F.max("n").alias("n"), F.min("adresse").alias("adresse"),
-                   F.min("surface_bati").alias("surface_bati"), F.min("nb_pieces").alias("nb_pieces"),
-                   F.avg("lon").alias("lon"), F.avg("lat").alias("lat")))
-    logements = (locaux.groupBy(*cles)
+    logements = (unites(brut, est_logement).groupBy(*cles)
                  .agg(F.sum("n").cast("int").alias("nb_logements"),
                       F.countDistinct("adresse").cast("int").alias("nb_adresses"),
                       F.sum(F.col("surface_bati") * F.col("n")).alias("surface_bati"),
                       F.sum(F.col("nb_pieces") * F.col("n")).alias("nb_pieces"),
                       F.avg("lon").alias("lon_logements"), F.avg("lat").alias("lat_logements")))
 
+    activite = (unites(brut, est_activite).groupBy(*cles)
+                .agg(F.sum("n").cast("int").alias("nb_locaux_activite"),
+                     F.sum(F.col("surface_bati") * F.col("n")).alias("surface_locaux")))
+
     terrains = (brut.select(*cles, "id_parcelle", "culture", "surface_terrain").distinct()
                 .groupBy(*cles).agg(F.sum("surface_terrain").alias("surface_terrain")))
 
     surface = F.round(F.col("surface_bati"), 2).cast("decimal(12,2)")
-    v = (m.join(logements, cles, "left").join(terrains, cles, "left")
+    v = (m.join(logements, cles, "left").join(activite, cles, "left").join(terrains, cles, "left")
          .join(communes.select(F.col("code_insee").alias("code_insee_source")).distinct()
                .withColumn("code_insee", F.col("code_insee_source")), "code_insee_source", "left"))
     return v.select(
@@ -180,6 +195,9 @@ def ventes(brut, communes):
         F.when(surface > 0, F.round(F.col("valeur_fonciere") / surface, 2)).cast("decimal(12,2)").alias("prix_m2"),
         (~F.col("nature_mutation").isin(MARCHE)).alias("hors_marche"),
         (F.col("nb_adresses") > 1).alias("prix_m2_douteux"),
+        F.coalesce("nb_locaux_activite", F.lit(0)).alias("nb_locaux_activite"),
+        F.round("surface_locaux", 2).cast("decimal(12,2)").alias("surface_locaux_m2"),
+        "terrain_a_batir",
     )
 
 

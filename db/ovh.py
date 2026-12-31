@@ -4,14 +4,14 @@ Passerelle entre le poste local et le lac du pipeline prix (bucket OVHcloud Data
   python db/ovh.py envoyer     bronze : fichiers DVF (db/data/dvf) + référentiel des communes (exporté de la base)
                                --sans-dvf : référentiel seul (suffit au domaine avis, cf. pipelines/avis/)
                                --avis : bronze avis de data/lac seulement (pas la base), sauf Reddit (cf. AVIS_LOCAL)
-  python db/ovh.py recuperer   or : indicateurs du dernier lot validé -> table indicateurs_prix (l'app lit la base)
+  python db/ovh.py recuperer   or : tables du dernier lot validé (TABLES_OR) -> tables de même nom (l'app lit la base)
   python db/ovh.py etat        contenu du lac par couche
   python db/ovh.py deposer-cle clé AI Endpoints (OVH_AI_ENDPOINTS_KEY de db/.env) -> config/ du bucket, lue par
                                pipelines/avis/sentiment.py : jamais dans une variable d'action, commitée dans Git
   Option --local : le lac est le dossier data/lac (mêmes chemins que le bucket), pour tester sans OVHcloud.
 
 `recuperer` ne charge un lot que si le rapport or/controles est entièrement PASS et porte sur ce même lot.
-Le chargement remplace toute la table en une transaction (rejouable) ; `_source` dit d'où viennent les chiffres.
+Le chargement remplace les tables en une transaction (rejouable) ; `_source` dit d'où viennent les chiffres.
 
 Accès au bucket (db/.env, cf. db/.env.example ; clés API générées dans l'IAM de Data Platform) :
   OVH_S3_ENDPOINT=https://<projet>.eu.dataplatform.ovh.net/datastore   OVH_BUCKET=project-<id>/homepedia
@@ -34,9 +34,7 @@ SOURCE = {"ovh": "dvf-ovhcloud", "local": "dvf-lac-local"}
 AVIS_LOCAL = ["bronze/avis/routard/fils.jsonl", "bronze/avis/villes_en_france/fiches.jsonl",
               "bronze/avis/villesavivre/communes.jsonl"]
 CLE_IA = "config/ai_endpoints_key.txt"  # même chemin que FICHIER_CLE de pipelines/avis/sentiment.py
-COLONNES_OR = ["niveau_geo", "code_geo", "type_local", "periode", "prix_m2_median", "nb_ventes",
-               "prix_m2_d1", "prix_m2_q1", "prix_m2_q3", "prix_m2_d9", "valeur_mediane", "surface_mediane",
-               "_source", "_date_ingestion", "_batch_id"]
+TABLES_OR = ["indicateurs_prix", "indicateurs_marche", "densite_ventes"]  # or/<table>/ -> table de même nom
 REFERENTIEL = """
     SELECT c.code_insee, c.code_departement, d.code_region
     FROM commune c LEFT JOIN departement d ON d.code_departement = c.code_departement
@@ -159,25 +157,24 @@ def recuperer(lac, source):
     rapport = lire_csv_spark(lac, "or/controles")
     echecs = [r["controle"] for r in rapport if r["ok"].lower() != "true"]
     lots_rapport = {r["_batch_id"] for r in rapport}
-    indicateurs = lire_csv_spark(lac, "or/indicateurs_prix")
-    lots = {r["_batch_id"] for r in indicateurs}
+    tables = {t: lire_csv_spark(lac, f"or/{t}") for t in TABLES_OR}
+    lots = {r["_batch_id"] for lignes in tables.values() for r in lignes}
     if echecs or len(lots_rapport) != 1 or lots != lots_rapport:
         raise SystemExit(f"lot refusé : contrôles en échec {echecs}, lot contrôlé {lots_rapport}, lot or {lots}")
     lot = lots.pop()
 
-    buffer = io.StringIO()
-    w = csv.writer(buffer)
-    for r in indicateurs:
-        w.writerow([source if c == "_source" else (r[c] if r[c] != "" else None) for c in COLONNES_OR])
     with postgres() as conn:
         conn.execute((DB_DIR / "postgres" / "schema.sql").read_text(encoding="utf-8"))
         with conn.transaction(), conn.cursor() as cur:
-            cur.execute("TRUNCATE indicateurs_prix")
-            with cur.copy(f"COPY indicateurs_prix ({', '.join(COLONNES_OR)}) FROM STDIN WITH (FORMAT csv)") as copy:
-                copy.write(buffer.getvalue())
-            n = cur.execute("SELECT count(*) FROM indicateurs_prix").fetchone()[0]
-    print(f"lot {lot} validé ({len(rapport)} contrôles PASS) : {n} indicateurs chargés, _source = {source}")
-    print("vérification indépendante : python db/check.py (médianes recalculées en SQL sur les ventes locales)")
+            for table, lignes in tables.items():
+                colonnes = list(lignes[0])
+                cur.execute(f"TRUNCATE {table}")
+                with cur.copy(f"COPY {table} ({', '.join(colonnes)}) FROM STDIN") as copy:
+                    for r in lignes:
+                        copy.write_row([source if c == "_source" else (r[c] if r[c] != "" else None) for c in colonnes])
+    print(f"lot {lot} validé ({len(rapport)} contrôles PASS), _source = {source} : "
+          + ", ".join(f"{t} {len(lignes)} lignes" for t, lignes in tables.items()))
+    print("vérification indépendante : python db/check.py et python pipelines/prix/parite_marche.py")
 
 
 def etat(lac):

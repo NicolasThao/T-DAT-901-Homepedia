@@ -136,9 +136,19 @@ docker compose -f db/docker-compose.yml --env-file db/.env up -d --wait
 .venv\Scripts\python db\load_kado.py          # KaDo en schéma en étoile (~4 min)
 .venv\Scripts\python db\load_contours.py      # contours départements / régions pour la carte (~1 min)
 
-bootstrap\.venv\Scripts\python jobs\indicateurs_prix.py   # job Spark : indicateurs de prix, 4 années (~2 min)
+.venv\Scripts\python db\ovh.py recuperer      # prix, marché, carte de chaleur : dernier lot calculé et contrôlé sur OVHcloud
+# sans accès OVHcloud, prix seulement (check.py signale alors les tables du marché manquantes) :
+bootstrap\.venv\Scripts\python jobs\indicateurs_prix.py   # job Spark local, 4 années (~2 min)
 
-.venv\Scripts\python db\check.py              # contrôles PASS/FAIL, attendu : 75/75 (plusieurs minutes : relit les fichiers DVF)
+.venv\Scripts\python db\ovh.py envoyer --local   # lac local data/lac : communes et DVF, lus par les étapes suivantes
+.venv\Scripts\python scraping\ademe\collecte.py ; .venv\Scripts\python scraping\sdes\collecte.py   # DPE (~3 min), argiles
+.venv\Scripts\python db\load_logement.py     # passoires thermiques, maisons exposées aux argiles
+.venv\Scripts\python scraping\insee\collecte.py   # INSEE (une heure au moins), puis --jeux DS_FILOSOFI_CC --niveau departement, puis region
+# pipelines/socio_eco/ : 3 étapes Spark en conteneur, mêmes commandes que docs/deploiement_ovh.md, section 5
+.venv\Scripts\python db\load_socio_eco.py    # population, chômage, niveau de vie, pauvreté
+
+.venv\Scripts\python db\check.py              # contrôles PASS/FAIL (plusieurs minutes : relit les fichiers DVF)
+.venv\Scripts\python pipelines\prix\parite_marche.py   # locaux et terrains : recalcul depuis les fichiers DVF bruts
 ```
 
 PostgreSQL écoute sur le port **15433** de la machine et MongoDB sur **27117** (`POSTGRES_PORT`, `MONGO_PORT` dans `db/.env`) : des ports non standards, pour tourner à côté d'un autre Postgres ou Mongo local. Si l'un d'eux est déjà pris (`docker ps`), changer la valeur dans `db/.env`. Tous les chargements sont rejouables : les relancer ne crée pas de doublons.
