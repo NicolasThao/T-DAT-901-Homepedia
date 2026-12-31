@@ -1,12 +1,12 @@
-"""Lectures PostgreSQL de l'app (lecture seule : l'app ne lit que la base, jamais les CSV)."""
+"""Lectures de l'app : PostgreSQL, et MongoDB pour le texte des avis (lecture seule, jamais les CSV)."""
 
 import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "db"))
-from config import postgres  # noqa: E402
-from psycopg.errors import UndefinedTable  # noqa: E402
+from config import mongo, postgres  # noqa: E402
+from psycopg.errors import UndefinedColumn, UndefinedTable  # noqa: E402
 
 TYPES_BIEN = ("Tous", "Appartement", "Maison")
 INDICATEURS_MARCHE = ("prix_m2_q1", "prix_m2_q3", "prix_m2_d1", "prix_m2_d9", "valeur_mediane", "surface_mediane")
@@ -190,3 +190,117 @@ def provenance_avis():
     with postgres() as conn:
         return conn.execute("SELECT _batch_id, max(_date_ingestion) FROM indicateurs_avis "
                             "GROUP BY 1 ORDER BY 2 DESC LIMIT 1").fetchone()
+
+
+# --- Écrans Où ouvrir, Fiche, Comparer, Où agir, Carte et Données ---------------------------------
+
+# Métropole seulement (la carte est en Lambert 93). L'outre-mer reste consultable dans la page Prix.
+TERRITOIRES = {
+    "region": "SELECT code_region, nom, code_region, contour_carte FROM region WHERE code_region > '10'",
+    "departement": """SELECT code_departement, nom, code_region, contour_carte FROM departement
+                      WHERE length(code_departement) = 2""",
+    "commune": """SELECT c.code_insee, c.nom, d.code_region, c.contour_carte
+                  FROM commune c JOIN departement d USING (code_departement)
+                  WHERE c.code_departement = %(parent)s
+                    AND NOT EXISTS (SELECT 1 FROM commune a WHERE a.code_commune_parent = c.code_insee)""",
+}
+POPULATION = {
+    "region": """SELECT d.code_region, sum(c.population) FROM commune c JOIN departement d USING (code_departement)
+                 WHERE c.type = 'commune-actuelle' GROUP BY 1""",
+    "departement": "SELECT code_departement, sum(population) FROM commune WHERE type = 'commune-actuelle' GROUP BY 1",
+    "commune": "SELECT code_insee, population FROM commune WHERE code_departement = %(parent)s",
+}
+# Tables alimentées par d'autres pipelines : tant qu'une table est absente ou vide, ses indicateurs sont remplacés par
+# des valeurs d'exemple signalées (indicateurs.py). Unités de l'app : %, €/m², €/an.
+COMPLEMENTS = {
+    ("chom", "nv", "pauv"): """
+        SELECT code_geo, 100 * taux_chomage, niveau_vie_median, taux_pauvrete
+        FROM indicateurs_socio_eco WHERE niveau_geo = %(niveau)s""",
+    ("neuf", "local", "terr"): """
+        SELECT code_geo, CASE WHEN nb_ventes_logements >= %(seuil)s THEN 100.0 * nb_ventes_neuf / nb_ventes_logements END,
+               CASE WHEN nb_ventes_locaux >= %(seuil)s THEN prix_m2_locaux END,
+               CASE WHEN nb_ventes_terrains >= %(seuil)s THEN prix_m2_terrains END
+        FROM indicateurs_marche WHERE niveau_geo = %(niveau)s AND periode = %(periode)s""",
+    ("pass", "arg"): """
+        SELECT code_geo, CASE WHEN nb_dpe >= 20 THEN 100.0 * nb_passoires / nb_dpe END,
+               CASE WHEN nb_maisons >= 20 THEN 100.0 * nb_maisons_argiles / nb_maisons END
+        FROM indicateurs_logement WHERE niveau_geo = %(niveau)s""",
+}
+PIECES = ("t1", "t2", "t3", "t4", "t5")
+
+
+def _si_existe(sql, params=None):
+    """Lignes de la requête, ou liste vide si la table ou une colonne n'existe pas encore."""
+    try:
+        with postgres() as conn:
+            return conn.execute(sql, params).fetchall()
+    except (UndefinedTable, UndefinedColumn):
+        return []
+
+
+def territoires(niveau, parent=None):
+    """Zones de métropole : code, nom, region, contour (tracé SVG en km, Lambert 93), centre (x, y), boite (x, y, l, h)."""
+    sql = f"""
+        SELECT code, nom, region, ST_AsSVG(g, 1, %(decimales)s), ST_X(p), -ST_Y(p),
+               ST_XMin(g), -ST_YMax(g), ST_XMax(g) - ST_XMin(g), ST_YMax(g) - ST_YMin(g)
+        FROM (SELECT code, nom, region, g, ST_PointOnSurface(g) AS p FROM (
+                SELECT code, nom, region, ST_Scale(ST_Transform(geom, 2154), 0.001, 0.001) AS g
+                FROM ({TERRITOIRES[niveau]}) AS t(code, nom, region, geom)) AS a) AS b
+        ORDER BY code"""
+    with postgres() as conn:
+        return [{"code": code, "nom": nom, "region": region, "contour": contour, "centre": (x, y), "boite": tuple(boite)}
+                for code, nom, region, contour, x, y, *boite in conn.execute(
+                    sql, {"parent": parent, "decimales": 2 if niveau == "commune" else 1})]
+
+
+def population(niveau, parent=None):
+    with postgres() as conn:
+        return {c: int(n) for c, n in conn.execute(POPULATION[niveau], {"parent": parent}) if n is not None}
+
+
+def ventes(niveau, codes):
+    """{(code, type de bien, année): (prix au m², ventes, 1er quartile, 3e quartile, prix d'un bien, surface)}"""
+    with postgres() as conn:
+        return {(c, t, a): tuple(v) for c, t, a, *v in conn.execute("""
+            SELECT code_geo, type_local, periode, prix_m2_median, nb_ventes, prix_m2_q1, prix_m2_q3, valeur_mediane,
+                   surface_mediane
+            FROM indicateurs_prix WHERE niveau_geo = %s AND code_geo = ANY(%s)""", (niveau, list(codes)))}
+
+
+def avis_positifs(niveau, seuil):
+    """{code: % d'avis positifs} pour les zones qui ont au moins `seuil` avis analysés."""
+    return {c: 100 * p for c, p in _si_existe(
+        "SELECT code_geo, part_positif FROM indicateurs_avis WHERE niveau_geo = %s AND nb_avis_analyses >= %s "
+        "AND part_positif IS NOT NULL", (niveau, seuil))}
+
+
+def textes_avis(departement):
+    """[(texte, sentiment)] des avis analysés d'un département, lus dans MongoDB : les mêmes que ceux comptés par
+    indicateurs_avis.nb_avis_analyses (en français, ni vides ni en double)."""
+    champs = ("texte", "points_positifs", "points_negatifs")
+    lus = mongo()["avis"].find(
+        {"code_departement": departement, "texte_vide": False, "doublon": False, "nlp.sentiment_note": {"$ne": None}},
+        {**dict.fromkeys(champs, 1), "nlp.sentiment": 1})
+    return [("\n".join(a.get(c) or "" for c in champs), a["nlp"]["sentiment"]) for a in lus]
+
+
+def complements(niveau, periode, seuil):
+    """{indicateur: {code: valeur}} pour les tables déjà remplies ; un indicateur absent n'a pas de clé."""
+    resultat = {}
+    for cles, sql in COMPLEMENTS.items():
+        lignes = _si_existe(sql, {"niveau": niveau, "periode": periode, "seuil": seuil})
+        for i, cle in enumerate(cles, start=1):
+            valeurs = {ligne[0]: float(ligne[i]) for ligne in lignes if ligne[i] is not None}
+            if valeurs:
+                resultat[cle] = valeurs
+    return resultat
+
+
+def prix_par_pieces(departement, periode):
+    """[(prix au m², ventes)] du T1 au T5+, ou None si le pipeline ne les a pas encore calculés."""
+    colonnes = ", ".join(f"prix_m2_{t}, nb_{t}" for t in PIECES)
+    lignes = _si_existe(f"SELECT {colonnes} FROM indicateurs_prix WHERE niveau_geo = 'departement' AND code_geo = %s "
+                        "AND periode = %s AND type_local = 'Tous'", (departement, periode))
+    if not lignes or not any(lignes[0]):
+        return None
+    return list(zip(lignes[0][::2], (n or 0 for n in lignes[0][1::2])))
