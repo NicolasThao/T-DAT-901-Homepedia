@@ -225,6 +225,8 @@ COMPLEMENTS = {
         SELECT code_geo, CASE WHEN nb_dpe >= 20 THEN 100.0 * nb_passoires / nb_dpe END,
                CASE WHEN nb_maisons >= 20 THEN 100.0 * nb_maisons_argiles / nb_maisons END
         FROM indicateurs_logement WHERE niveau_geo = %(niveau)s""",
+    ("reno",): """
+        SELECT code_geo, 100 * part_a_renover FROM indicateurs_annonces WHERE niveau_geo = %(niveau)s""",
 }
 PIECES = ("t1", "t2", "t3", "t4", "t5")
 

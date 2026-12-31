@@ -3,7 +3,8 @@
 Prérequis : python db/load_referentiel.py (schéma + communes).
 Les ventes DVF sont chargées par db/load_dvf.py (DVF géolocalisées 2022-2025, depuis le 2026-11-14).
 
-Rejouable : upsert sur les clés naturelles (id_orpi, nom+adresse d'agence).
+Rejouable : upsert sur les clés naturelles (id_orpi, nom+adresse d'agence) ; les annonces et agences absentes du
+fichier sont supprimées : la base contient exactement le lot chargé.
 
 Usage : python db/load_postgres.py
 """
@@ -37,7 +38,7 @@ COLONNES_ANNONCE = [
     "acces_handicape", "etat_general", "dpe_classe", "ges_classe", "dpe_conso_kwh_m2_an",
     "ges_kgco2_m2_an", "dpe_date", "code_postal", "commune_source", "longitude", "latitude",
     "date_mise_en_marche", "agence_id", "description_longueur",
-    "a_renover",
+    "a_renover", "nb_logements_departement",
 ]
 COLONNES_TABLE = [c for c in COLONNES_ANNONCE if c not in ("longitude", "latitude")] + ["position"]
 
@@ -123,6 +124,8 @@ def valeur_sql(v):
 
 def charger_orpi(cur):
     o = pd.read_csv(ORPI_CSV, dtype={"code_postal": str, "reference": str})
+    if o.empty:
+        raise SystemExit(f"{ORPI_CSV} est vide : base inchangée")
 
     agences = (o[["agence_nom", "agence_adresse", "agence_note", "agence_nb_avis"]]
                .drop_duplicates(["agence_nom", "agence_adresse"]))
@@ -166,12 +169,16 @@ def charger_orpi(cur):
         "agence_id": [ids_agence[(n, a)] for n, a in zip(o["agence_nom"], o["agence_adresse"])],
         "description_longueur": o["description_longueur"],
         "a_renover": [a_renover(t, d) for t, d in zip(o["type_bien"], o["description"])],
+        "nb_logements_departement": o["nb_logements_departement"],
     })
     lignes = lignes.astype(object)
     cur.executemany(UPSERT_ANNONCE, [
         {k: valeur_sql(v) for k, v in row.items()} for row in lignes.to_dict("records")
     ])
     print(f"Orpi : {len(agences)} agences, {len(lignes)} annonces insérées/mises à jour")
+    cur.execute("DELETE FROM annonce WHERE id_orpi <> ALL (%s)", (o["id"].tolist(),))
+    print(f"Orpi : {cur.rowcount} annonces d'un lot précédent supprimées")
+    cur.execute("DELETE FROM agence g WHERE NOT EXISTS (SELECT 1 FROM annonce a WHERE a.agence_id = g.id)")
 
     cur.execute("UPDATE annonce SET code_insee = NULL")
     for methode, sql in RESOLUTION_INSEE:

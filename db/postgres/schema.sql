@@ -334,7 +334,7 @@ CREATE TABLE IF NOT EXISTS agence (
 
 CREATE TABLE IF NOT EXISTS annonce (
     id_orpi               bigint PRIMARY KEY,               -- clé partagée avec MongoDB
-    reference             text NOT NULL UNIQUE,         -- UUID ou référence d'agence, format libre
+    reference             text NOT NULL,                -- UUID ou référence d'agence, format libre (pas unique)
     url                   text NOT NULL,
     type_bien             text NOT NULL,
     sous_type             text,
@@ -380,6 +380,9 @@ CREATE INDEX IF NOT EXISTS idx_annonce_position ON annonce USING gist (position)
 
 -- Annonces à rénover (2026-12-31) : travaux annoncés dans la description (db/load_postgres.py). NULL hors logement.
 ALTER TABLE annonce ADD COLUMN IF NOT EXISTS a_renover boolean;
+-- Logements à vendre du département dans le sitemap Orpi au moment du tirage : poids du département dans sa région
+ALTER TABLE annonce ADD COLUMN IF NOT EXISTS nb_logements_departement integer;
+ALTER TABLE annonce DROP CONSTRAINT IF EXISTS annonce_reference_key;
 
 -- ---------------------------------------------------------------------------
 -- Croisements (2026-12-31) : vues, donc toujours à jour des tables chargées. DROP + CREATE : une vue ne peut pas
@@ -389,13 +392,23 @@ DROP VIEW IF EXISTS criteres_franchises;
 DROP VIEW IF EXISTS indicateurs_zone;
 DROP VIEW IF EXISTS indicateurs_annonces;
 
--- Part des annonces à rénover, par région seulement : 500 annonces, trop peu pour une commune ou un département
+-- Part des annonces à rénover, par département et par région, NULL sous 30 annonces (jamais par commune).
+-- Le tirage prend autant d'annonces dans chaque département : la région pondère ses départements par leur nombre de
+-- logements à vendre (à défaut, lot de septembre 2026 tiré au hasard : par leurs annonces, donc une moyenne simple).
 CREATE VIEW indicateurs_annonces AS
-SELECT d.code_region AS code_geo, count(a.a_renover) AS nb_annonces,
-       count(*) FILTER (WHERE a.a_renover) AS nb_a_renover,
-       CASE WHEN count(a.a_renover) >= 20 THEN avg(a.a_renover::int)::float8 END AS part_a_renover
-FROM annonce a JOIN commune c USING (code_insee) JOIN departement d ON d.code_departement = c.code_departement
-GROUP BY 1;
+WITH dep AS (
+    SELECT d.code_departement, d.code_region, count(*) AS n, count(*) FILTER (WHERE a.a_renover) AS r,
+           coalesce(mode() WITHIN GROUP (ORDER BY a.nb_logements_departement), count(*)) AS poids
+    FROM annonce a JOIN commune c USING (code_insee) JOIN departement d ON d.code_departement = c.code_departement
+    WHERE a.a_renover IS NOT NULL
+    GROUP BY 1, 2)
+SELECT 'departement' AS niveau_geo, code_departement::text AS code_geo, n AS nb_annonces, r AS nb_a_renover,
+       CASE WHEN n >= 30 THEN r::float8 / n END AS part_a_renover
+FROM dep
+UNION ALL
+SELECT 'region', code_region::text, sum(n)::bigint, sum(r)::bigint,
+       CASE WHEN sum(n) >= 30 THEN (sum(poids * r::float8 / n) / sum(poids))::float8 END
+FROM dep GROUP BY code_region;
 
 -- Une ligne par zone, dernière année de ventes : tous les indicateurs côte à côte.
 -- Arrondissements de Paris, Lyon, Marseille : l'INSEE et le SDES ne publient que la commune entière. L'arrondissement
