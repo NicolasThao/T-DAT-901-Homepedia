@@ -21,7 +21,7 @@ NIVEAUX = {"Départements": "departement", "Régions": "region"}
 INVITE = {"departement": "Chercher un département", "region": "Chercher une région"}
 
 st.set_page_config(page_title="Homepedia — Avis des habitants", layout="wide")
-st.html(STYLE + "<style>.stMainBlockContainer{padding-top:3.75rem;padding-bottom:1rem}</style>")
+st.html(STYLE)
 
 zones_cache = st.cache_data(ttl=3600, show_spinner="Chargement des avis…")(donnees.zones_sentiment)
 provenance_cache = st.cache_data(ttl=3600)(donnees.provenance_avis)

@@ -1,0 +1,222 @@
+/* Style de l'app (maquette « Homepedia, maquette pro »). Les classes st-key-… viennent des `key` des conteneurs.
+   Les couleurs et la police de base sont dans .streamlit/config.toml. */
+
+@font-face { font-family: "Bricolage Grotesque"; src: url("app/static/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 400 800; font-stretch: 75% 100%; font-display: swap }
+@font-face { font-family: "Instrument Sans"; src: url("app/static/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700; font-display: swap }
+
+:root { --encre: #12203F; --encre2: #33405A; --encre3: #55617A; --bleu: #1B3F94; --jaune: #FFC629; --fond: #E8ECF1;
+  --fond2: #F3F6FA; --filet: #C9D1DD; --filet2: #DDE3EB; --rouille: #8A3A0E;
+  --titre: "Bricolage Grotesque", system-ui, sans-serif }
+
+/* --- Cadre général --- */
+.stAppHeader { display: none }
+.stApp { background: var(--fond) }
+.stMainBlockContainer { padding: 0; max-width: none }
+.st-key-page { background: #fff }
+.st-key-ancienne_page { background: #fff; padding: 24px 32px 48px }
+.stApp :focus-visible { outline: 3px solid var(--jaune) !important; outline-offset: 2px }
+.stApp .stSelectbox input:focus-visible { outline: none !important } /* le contour entoure toute la liste */
+.stApp .stSelectbox [role="group"]:has(input:focus-visible) { outline: 3px solid var(--jaune); outline-offset: 2px }
+[class*="st-key-"] .stHtml h1, .stHtml h2, .stHtml h3, .stHtml p { margin: 0; padding: 0 }
+.stHtml { font-variant-numeric: tabular-nums; line-height: 1.45; font-size: 15px; color: var(--encre2) }
+.stHtml h1, .stHtml .titre { font: 700 clamp(30px, 3.6vw, 54px)/1.15 var(--titre); font-stretch: 85%;
+  letter-spacing: -.02em; color: var(--encre) }
+.stHtml h1.moyen { font-size: 36px; line-height: 1.1; margin-bottom: 6px }
+.stHtml h2 { font: 650 19px/1.3 "Instrument Sans", sans-serif; letter-spacing: 0; color: var(--encre) }
+.stHtml h2.grand { font: 700 30px/1.2 var(--titre); font-stretch: 85% }
+.stHtml h3 { font: 500 13.5px/1.4 "Instrument Sans", sans-serif; letter-spacing: 0; color: var(--encre3) }
+.stHtml strong { font-weight: 650 }
+.stHtml .phrase { font-size: 17px; color: var(--encre) }
+.exemple { display: inline-block; font: 600 12px/18px "Instrument Sans", sans-serif; letter-spacing: 0; color: #5C4300;
+  background: #FFF0C2; border: 1px dashed #A67C00; border-radius: 3px; padding: 0 5px; vertical-align: middle; white-space: nowrap }
+.st-key-page .legende { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--encre2) }
+.st-key-page .legende span { display: inline-flex; align-items: center; gap: 8px }
+.st-key-page .legende i { width: 22px; height: 13px; flex: none }
+.st-key-page .legende .rampe { gap: 0 }
+.st-key-page .legende .rampe i { margin-right: 0 }
+.st-key-page .legende .hachures { background: repeating-linear-gradient(135deg, #C3CBD6 0 2px, var(--fond) 2px 5px) }
+.panneau { background: var(--bleu); color: #fff; border-radius: 6px; padding: 18px 20px 20px;
+  box-shadow: inset 0 0 0 3px var(--bleu), inset 0 0 0 5px #fff; font: 700 28px/1.1 var(--titre); font-stretch: 80% }
+.panneau span { font-size: 21px; margin-right: 8px }
+
+/* Boutons : jaune = action principale */
+.stApp .stButton button, .stApp .stDownloadButton button { min-height: 44px }
+.stApp button[kind="primary"] { background: var(--jaune); border-color: var(--jaune); color: var(--encre); font-weight: 650 }
+.stApp button[kind="primary"]:hover { background: #F2B705; border-color: #F2B705; color: var(--encre) }
+.stApp button[kind="secondary"] { border: 1.5px solid var(--encre); font-weight: 600 }
+.stApp button[kind="tertiary"] { padding-inline: 0; min-height: 34px }
+
+/* --- En-tête --- */
+.st-key-entete { background: #fff; border-bottom: 1px solid var(--filet); padding: 10px 32px; gap: 10px 26px }
+.st-key-entete .stPageLink a { padding: 10px 14px; border-radius: 4px; background: none }
+.st-key-entete .stPageLink a p { color: var(--encre2); font-weight: 550; font-size: 15px }
+.st-key-menu .stPageLink a:hover { background: var(--fond) }
+.st-key-entete [class*="_actif"] .stPageLink a { box-shadow: inset 0 -3px 0 var(--jaune); border-radius: 0 }
+.st-key-entete [class*="_actif"] .stPageLink a p { color: var(--encre) }
+.st-key-logo .stPageLink a { background: var(--bleu) !important; padding: 7px 14px 8px; border-radius: 5px;
+  box-shadow: inset 0 0 0 2px var(--bleu), inset 0 0 0 3.5px #fff }
+.st-key-logo .stPageLink a p { color: #fff !important; font: 700 20px/1.3 var(--titre) !important; font-stretch: 80% !important }
+.st-key-comparer .stPageLink a { border: 1.5px solid var(--encre); padding: 6px 8px 6px 16px }
+.st-key-comparer .stPageLink a p { color: var(--encre); font-weight: 600 }
+.st-key-comparer .stPageLink a strong { background: var(--jaune); border-radius: 3px; margin-left: 8px; padding: 4px 10px }
+.st-key-entete .stPopover button p { font-size: 13.5px; color: #5C4300; border-bottom: 1px dashed #A67C00 }
+
+/* --- Bandeau de question --- */
+.st-key-bandeau { background: var(--fond); border-bottom: 1px solid var(--filet); padding: 30px 32px 26px; gap: 14px }
+.st-key-question { gap: 8px 16px }
+.resume { font-size: 16px; max-width: 110ch }
+.st-key-question .stSelectbox [role="group"], .st-key-question [data-testid="stNumberInputContainer"] {
+  height: 60px; background: #fff; border: 1.5px solid var(--encre); border-radius: 6px }
+.st-key-question input { font-family: var(--titre) !important;
+  font-stretch: 85%; font-weight: 700; font-size: clamp(22px, 2.4vw, 34px); letter-spacing: -.01em; color: var(--encre);
+  line-height: 1.25 }
+.st-key-question .stNumberInput input { text-align: center }
+.st-key-croiser .st-key-question input { font-size: clamp(18px, 1.9vw, 27px) } /* « (exemple) » doit rester lisible */
+.st-key-question .stSelectbox input { padding-left: 16px }
+.st-key-question .stSelectbox svg { width: 26px; height: 26px }
+.st-key-question [data-testid="stNumberInputContainer"] button { width: 46px }
+
+/* --- Colonnes des écrans : trois panneaux côte à côte --- */
+.st-key-fond_carte { padding: 24px 28px; gap: 14px; --hauteur: 660px }
+.stColumn:has(.st-key-fond_carte) { background: var(--fond2) }
+.stColumn:has(.st-key-classement, .st-key-territoire, .st-key-pieces, .st-key-priorites, .st-key-filtres) { border-left: 1px solid var(--filet) }
+.stColumn:has(.st-key-indicateurs) { border-right: 1px solid var(--filet) }
+.st-key-criteres { padding: 24px 26px 28px 32px; gap: 14px }
+.st-key-criteres button[kind="tertiary"] p { color: var(--bleu); text-decoration: underline }
+.st-key-classement { gap: 0 }
+.st-key-tete_liste { padding: 18px 28px 14px 24px }
+.st-key-liste { overflow-x: hidden }
+.st-key-page [class*="st-key-zone_"] { border-top: 1px solid var(--filet2); padding: 10px 28px 10px 24px; gap: 14px }
+.st-key-page [class*="st-key-zone_"]:hover { background: var(--fond2) }
+.st-key-page [class*="st-key-zone_choisi_"] { background: #FFF3CC }
+.st-key-page [class*="st-key-zone_"] button[kind="tertiary"] { min-height: 26px; padding: 0 }
+.st-key-page [class*="st-key-zone_"] button[kind="tertiary"] p { font-weight: 650; font-size: 16px; text-decoration: underline; text-underline-offset: 3px }
+[class*="st-key-garder_"] button { width: 44px; padding: 0 }
+.plaque { display: block; width: 34px; background: var(--bleu); color: #fff; font: 700 16px/32px var(--titre); text-align: center;
+  border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--bleu), inset 0 0 0 2.6px #fff }
+.st-key-page .note { font: 650 24px/1 var(--titre); color: var(--encre) }
+.stHtml .fort, .stHtml .faible { font-size: 13.5px; line-height: 1.35 }
+.stHtml .faible { color: var(--rouille) }
+.stHtml .marge { padding: 16px 28px 20px 24px; border-top: 1px solid var(--filet2) }
+
+/* --- Carte --- */
+.st-key-indicateurs { padding: 24px 16px 28px 20px }
+.st-key-indicateurs .stHtml { padding: 0 12px }
+.st-key-indicateurs .stHtml h3 { padding-top: 14px }
+.st-key-indicateurs button { justify-content: flex-start; min-height: 34px !important; padding: 4px 12px !important; border: 0 }
+.st-key-indicateurs button > div { justify-content: flex-start }
+.st-key-indicateurs button p { font-size: 15px; text-align: left }
+.st-key-indicateurs button[kind="tertiary"]:hover { background: var(--fond) }
+.st-key-indicateurs button[kind="primary"] { background: var(--bleu) !important; color: #fff }
+.st-key-territoire { padding: 26px 30px 28px 26px; gap: 18px }
+.st-key-chercher { padding: 18px 30px 22px 26px }
+.stHtml .valeur { font: 650 42px/1.05 var(--titre); letter-spacing: -.02em; color: var(--encre); margin-bottom: 8px }
+.histo { display: flex; align-items: flex-end; gap: 3px; height: 90px; border-bottom: 1px solid #8792A6 }
+.histo i { flex: 1; background: #9DB3D8 }
+.st-key-page .bouts { display: flex; justify-content: space-between; font-size: 13px; margin-top: 4px }
+.st-key-proches button { justify-content: flex-start; min-height: 42px !important; border: 0; border-top: 1px solid var(--filet2); border-radius: 0 }
+.st-key-proches button > div { justify-content: flex-start }
+
+/* --- Fiche --- */
+.st-key-plaque_fiche { background: var(--bleu); padding: 14px }
+.st-key-plaque_filet { border: 2.5px solid #fff; border-radius: 6px; padding: 26px 34px; gap: 20px 40px }
+.identite { display: flex; flex-wrap: wrap; align-items: center; gap: 20px 44px }
+.identite img { width: 150px; height: 150px }
+.identite > div { flex: 1 1 340px }
+.stHtml .identite p { color: #DDE7F4; font-size: 17px }
+.stHtml .identite h1 { color: #fff; font-size: clamp(42px, 6vw, 88px); line-height: 1; font-stretch: 80%; text-wrap: balance }
+.st-key-plaque_actions label p { color: #fff }
+.st-key-reponses { padding: 32px 48px; border-bottom: 1px solid var(--filet) }
+.trois { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 24px 48px }
+.stHtml .trois h2 { font-size: 16px; font-weight: 500; color: var(--encre2) }
+.stHtml .trois p { font: 600 24px/1.25 var(--titre); font-stretch: 90%; color: var(--encre); margin-top: 6px }
+.st-key-courbe { padding: 30px 32px 24px 48px; gap: 8px }
+.st-key-pieces { padding: 30px 48px 24px 36px }
+.barres { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 14px; align-items: center; color: var(--encre) }
+.barres > * { margin-block: 11px }
+.barres i { height: 22px; background: #5880C4 }
+.barres b { text-align: right; font-weight: 500 }
+.barres.larges > * { margin-block: 6px }
+.st-key-avis { padding: 34px 48px; border-block: 1px solid var(--filet) }
+.st-key-mots, .filet_haut { border-top: 1px solid var(--filet2); padding-top: 22px !important; margin-top: 10px }
+.deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 28px 56px }
+.deux .legende { margin-bottom: 12px }
+.stHtml .geant { font: 650 62px/1 var(--titre); letter-spacing: -.03em; color: var(--encre); margin: 14px 0 6px }
+.st-key-chiffres { padding: 34px 48px 48px }
+.colonnes { columns: 2 480px; column-gap: 64px }
+.colonnes section { break-inside: avoid; padding-bottom: 22px }
+.stHtml .colonnes h3 { font-size: 16px; font-weight: 650; color: var(--bleu); padding-bottom: 4px }
+.chiffre { display: grid; grid-template-columns: 1.4fr 1fr 1.05fr; gap: 16px; align-items: center; min-height: 42px;
+  border-top: 1px solid var(--filet2); color: var(--encre) }
+.chiffre strong { text-align: right; font-weight: 600 }
+.chiffre .axe { position: relative; height: 16px; background: linear-gradient(var(--filet), var(--filet)) center / 100% 2px no-repeat }
+.chiffre .axe::before { content: ""; position: absolute; left: 50%; top: 1px; width: 2px; height: 14px; background: #8792A6 }
+.chiffre .axe b { position: absolute; top: 2px; width: 12px; height: 12px; margin-left: -6px; background: var(--jaune);
+  border: 1.5px solid var(--encre); box-sizing: border-box }
+
+/* --- Comparer --- */
+.st-key-vide { padding: 56px 32px; gap: 16px }
+.st-key-vide .stPageLink a, .st-key-territoire .stPageLink a { background: var(--jaune); min-height: 44px; padding: 0 18px; justify-content: center }
+.st-key-vide .stPageLink a p, .st-key-territoire .stPageLink a p { font-weight: 650; color: var(--encre) }
+.st-key-verdict { background: var(--encre); padding: 26px 32px }
+.quatre { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 22px 40px }
+.stHtml .quatre p { color: #D3DBEA }
+.quatre strong { display: block; font: 700 27px/1.15 var(--titre); font-stretch: 85%; color: var(--jaune); margin: 2px 0 4px }
+.st-key-tableau_comparer { padding: 18px 32px 40px }
+.defile { overflow-x: auto }
+.comparatif { width: 100%; min-width: 820px; table-layout: fixed; border-collapse: separate; border-spacing: 0; color: var(--encre) }
+.comparatif th { text-align: left; font-weight: 400; padding: 11px 16px 11px 0; border-top: 1px solid var(--filet2) }
+.comparatif thead th { border: 0; padding: 0 8px 14px; vertical-align: bottom; color: var(--encre2) }
+.comparatif thead th:first-child { width: 27%; padding-left: 0 }
+.comparatif th > span:last-child { display: block; font-size: 13px; line-height: 1.35; color: var(--encre3) }
+.comparatif td { padding: 6px 8px; border-top: 1px solid var(--filet2) }
+.comparatif td > div { border-radius: 3px; padding: 8px 12px 10px }
+.comparatif td strong { font-size: 17px; font-weight: 600 }
+.comparatif td i { display: block; height: 5px; background: var(--filet2); margin-top: 6px }
+.comparatif td i b { display: block; height: 5px; background: var(--bleu) }
+.comparatif .meilleure { background: #FFE9A8 }
+.comparatif .absent { color: var(--encre3) }
+.haut { text-align: center; font-size: 22px; padding: 16px 12px 14px }
+.haut img { display: block; width: 72px; height: 72px; margin: 0 auto 8px }
+
+/* --- Où agir --- */
+.st-key-priorites > .stElementContainer:first-child .stHtml { padding: 22px 30px 14px 26px }
+.st-key-page [class*="st-key-commune_"] { border-top: 1px solid var(--filet2); padding: 8px 30px 10px 26px }
+.st-key-page [class*="st-key-commune_choisie_"] { background: #FFF3CC }
+.st-key-page [class*="st-key-commune_"] button { justify-content: flex-start; min-height: 30px !important }
+.st-key-page [class*="st-key-commune_"] button > div { justify-content: flex-start }
+.pistes { background: var(--encre); padding: 22px 30px 26px 26px; display: flex; flex-direction: column; gap: 12px }
+.stHtml .pistes h2 { font: 700 26px/1.15 var(--titre); font-stretch: 85%; color: #fff }
+.pistes strong { color: #fff }
+.stHtml .pistes p { color: #D3DBEA; font-size: 14.5px }
+.st-key-ecarts { padding: 30px 32px 40px; border-top: 1px solid var(--filet) }
+.ecart { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 4fr) minmax(200px, 1.6fr); gap: 8px 28px; align-items: center;
+  border-top: 1px solid var(--filet2); padding: 14px 0; color: var(--encre) }
+.traits { position: relative; height: 44px }
+.traits > * { position: absolute; top: 6px; bottom: 6px }
+.traits u { right: 0; top: 3px; bottom: 3px; background: #F9E3D6 }
+.traits i { width: 1.6px; background: var(--bleu); opacity: .42 }
+.traits b { top: 0; bottom: 0; width: 7px; margin-left: -3px; background: var(--jaune); border-inline: 2px solid var(--encre) }
+
+/* --- Données --- */
+.st-key-filtres { padding: 24px 32px 28px 28px; gap: 18px }
+.st-key-profils button { min-height: 96px !important; justify-content: flex-start; align-items: flex-start; padding: 12px 14px }
+.st-key-profils button p { text-align: left; font-size: 14px; font-weight: 400; line-height: 1.4 }
+.st-key-profils button[kind="secondary"] { border-color: var(--filet) }
+.st-key-profils button[kind="primary"] { background: #FFF0C2; border: 1.5px solid var(--encre) }
+.st-key-lignes { padding: 24px 32px 28px; border-top: 1px solid var(--filet) }
+.st-key-details { padding: 14px 32px 30px; border-top: 1px solid var(--filet2) }
+.st-key-details .stPageLink a p { color: var(--bleu); text-decoration: underline }
+
+/* --- Petits écrans --- */
+@media (max-width: 760px) {
+  .st-key-entete, .st-key-bandeau, .st-key-fond_carte, .st-key-reponses, .st-key-courbe, .st-key-pieces, .st-key-avis,
+  .st-key-chiffres, .st-key-tableau_comparer, .st-key-ecarts, .st-key-lignes, .st-key-filtres, .st-key-criteres,
+  .st-key-territoire, .st-key-verdict { padding-inline: 16px }
+  .st-key-plaque_filet { padding: 20px 16px }
+  .deux, .ecart { grid-template-columns: minmax(0, 1fr) }
+  .chiffre { grid-template-columns: 1.3fr 1fr; padding: 8px 0 }
+  .chiffre .axe { grid-row: 2; grid-column: 1 / -1 }
+}
