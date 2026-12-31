@@ -5,6 +5,7 @@ Passerelle entre le poste local et le lac du pipeline prix (bucket OVHcloud Data
                                --sans-dvf : référentiel seul (suffit au domaine avis, cf. pipelines/avis/)
                                --avis : bronze avis de data/lac seulement (pas la base), sauf Reddit (cf. AVIS_LOCAL)
   python db/ovh.py recuperer   or : tables du dernier lot validé (TABLES_OR) -> tables de même nom (l'app lit la base)
+                               --avis : avis analysés du dernier lot -> data/lac_ovh, puis db/load_avis.py --lac data/lac_ovh
   python db/ovh.py etat        contenu du lac par couche
   python db/ovh.py deposer-cle clé AI Endpoints (OVH_AI_ENDPOINTS_KEY de db/.env) -> config/ du bucket, lue par
                                pipelines/avis/sentiment.py : jamais dans une variable d'action, commitée dans Git
@@ -28,12 +29,14 @@ from config import DB_DIR, _env, postgres
 from telecharger_dvf import ANNEES, DOSSIER as DOSSIER_DVF
 
 LAC_LOCAL = DB_DIR.parent / "data" / "lac"
+COPIE_AVIS = DB_DIR.parent / "data" / "lac_ovh"  # à part de data/lac : ne remplace jamais un lot calculé sur le poste
 SOURCE = {"ovh": "dvf-ovhcloud", "local": "dvf-lac-local"}
 # Bronze avis collecté sur le poste (scraping/*/collecte.py). Reddit n'y est pas : sur OVHcloud, le workflow
 # collecte-avis écrit lui-même bronze/avis/reddit/ dans le bucket, un envoi local l'écraserait.
 AVIS_LOCAL = ["bronze/avis/routard/fils.jsonl", "bronze/avis/villes_en_france/fiches.jsonl",
               "bronze/avis/villesavivre/communes.jsonl"]
 CLE_IA = "config/ai_endpoints_key.txt"  # même chemin que FICHIER_CLE de pipelines/avis/sentiment.py
+COUCHES_AVIS = ["argent/avis", "argent/avis_nlp", "argent/notes_communes", "or/indicateurs_avis", "or/controles_avis"]
 TABLES_OR = ["indicateurs_prix", "indicateurs_marche", "densite_ventes"]  # or/<table>/ -> table de même nom
 REFERENTIEL = """
     SELECT c.code_insee, c.code_departement, d.code_region
@@ -177,6 +180,22 @@ def recuperer(lac, source):
     print("vérification indépendante : python db/check.py et python pipelines/prix/parite_marche.py")
 
 
+def recuperer_avis(lac):
+    if isinstance(lac, LacLocal):
+        raise SystemExit("recuperer --avis --local : le lot est déjà dans data/lac, lancer python db/load_avis.py")
+    couches = {c: [cle for cle in lac.lister(c + "/") if cle.endswith((".parquet", ".csv"))] for c in COUCHES_AVIS}
+    vides = [c for c, cles in couches.items() if not cles]
+    if vides:
+        raise SystemExit(f"absents du bucket : {vides} (workflow avis à relancer, cf. docs/deploiement_ovh.md)")
+    shutil.rmtree(COPIE_AVIS, ignore_errors=True)  # sinon les fichiers d'un ancien lot se mélangent au nouveau
+    for couche, cles in couches.items():
+        for cle in cles:
+            (COPIE_AVIS / cle).parent.mkdir(parents=True, exist_ok=True)
+            (COPIE_AVIS / cle).write_bytes(lac.lire(cle))
+        print(f"téléchargé     {couche} ({len(cles)} fichiers)")
+    print("à charger avec : python db/load_avis.py --lac data/lac_ovh")
+
+
 def etat(lac):
     for couche in ("bronze", "argent", "or"):
         cles = lac.lister(couche + "/")
@@ -190,13 +209,15 @@ def main():
     p.add_argument("commande", choices=["envoyer", "recuperer", "etat", "deposer-cle"])
     p.add_argument("--local", action="store_true", help="lac = data/lac au lieu du bucket OVHcloud")
     p.add_argument("--sans-dvf", action="store_true", help="envoyer : référentiel des communes seulement")
-    p.add_argument("--avis", action="store_true", help="envoyer : bronze avis local seulement (sauf Reddit)")
+    p.add_argument("--avis", action="store_true", help="envoyer : bronze avis local seulement (sauf Reddit) ; recuperer : avis analysés, dans data/lac_ovh")
     args = p.parse_args()
     lac = LacLocal() if args.local else LacOVH()
     if args.commande == "envoyer" and args.avis:
         envoyer_avis(lac)
     elif args.commande == "envoyer":
         envoyer(lac, avec_dvf=not args.sans_dvf)
+    elif args.commande == "recuperer" and args.avis:
+        recuperer_avis(lac)
     elif args.commande == "recuperer":
         recuperer(lac, SOURCE["local" if args.local else "ovh"])
     elif args.commande == "deposer-cle":

@@ -9,7 +9,7 @@ Pipeline de collecte :
     perdre en cas d'interruption
 
 Usage :
-    python collecte.py --n 500 --seed 42 --out data/listings_raw.jsonl
+    python collecte.py --n 500 --seed 42 --out data/orpi/listings_raw.jsonl
 """
 
 import argparse
@@ -105,7 +105,7 @@ def main() -> None:
     parser_cli = argparse.ArgumentParser()
     parser_cli.add_argument("--n", type=int, default=500, help="nombre d'annonces valides visees")
     parser_cli.add_argument("--seed", type=int, default=42)
-    parser_cli.add_argument("--out", type=str, default="data/listings_raw.jsonl")
+    parser_cli.add_argument("--out", type=str, default="data/orpi/listings_raw.jsonl")
     args = parser_cli.parse_args()
 
     output_path = Path(__file__).parent / args.out

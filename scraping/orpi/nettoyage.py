@@ -1,5 +1,5 @@
 """
-Nettoie et structure le dataset brut (data/listings_raw.jsonl, 500
+Nettoie et structure le dataset brut (data/orpi/listings_raw.jsonl, 500
 annonces) :
   - cast des types deja corrects (JSON), verifications de coherence
   - mapping DPE/GES : indice numerique (1-7) -> lettre (A-G),
@@ -13,7 +13,7 @@ annonces) :
     beaucoup de nulls sont attendus selon le type de bien, pas des
     erreurs)
 
-Sortie : data/listings_clean.csv (non versionne, cf. .gitignore).
+Sortie : data/orpi/listings_clean.csv (non versionne, cf. .gitignore).
 """
 
 import json
@@ -23,8 +23,8 @@ import pandas as pd
 
 DPE_LETTRES = {1: "A", 2: "B", 3: "C", 4: "D", 5: "E", 6: "F", 7: "G"}
 
-RAW_PATH = Path(__file__).parent / "data" / "listings_raw.jsonl"
-CLEAN_PATH = Path(__file__).parent / "data" / "listings_clean.csv"
+RAW_PATH = Path(__file__).parent / "data" / "orpi" / "listings_raw.jsonl"
+CLEAN_PATH = Path(__file__).parent / "data" / "orpi" / "listings_clean.csv"
 
 
 def charger_brut(path: Path) -> pd.DataFrame:
