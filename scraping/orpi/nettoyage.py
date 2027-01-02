@@ -28,7 +28,9 @@ CLEAN_PATH = Path(__file__).parent / "data" / "orpi" / "listings_clean.csv"
 
 
 def charger_brut(path: Path) -> pd.DataFrame:
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    # Pas de splitlines() : il coupe aussi sur U+2028, present dans des descriptions.
+    with path.open(encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
     return pd.DataFrame(rows)
 
 
@@ -51,10 +53,10 @@ def nettoyer(df: pd.DataFrame) -> pd.DataFrame:
         df.loc[surface_ok, "prix"] / df.loc[surface_ok, "surface_habitable_m2"]
     ).round(2)
 
-    # Hors de France : Orpi met 00000 ou rien comme code postal (Ile Maurice). Le departement ne suffit pas : il
-    # manque sur des annonces francaises (vu en Corse le 2026-12-31).
+    # Hors de France : Orpi ne donne pas de region. Le code postal ne suffit pas (Ile Maurice 90306, Italie 20166),
+    # le departement non plus : il manque sur des annonces francaises (Corse, La Reunion).
     df["code_postal"] = df["code_postal"].astype(str).str.zfill(5)
-    df["departement_valide_france"] = df["code_postal"].str.fullmatch(r"(?!00)\d{5}")
+    df["departement_valide_france"] = df["region_nom"].notna()
 
     # Prix a 0 : legitime pour les programmes neufs (lots multiples, pas de
     # prix unique) - on le marque explicitement plutot que de le traiter
@@ -107,7 +109,7 @@ def rapport_qualite(df: pd.DataFrame) -> None:
     print(f"  dpe_lettre null (dpe non affiche) : {df['dpe_lettre'].isna().sum()} sur {len(df)}")
 
     n_hors_france = (~df["departement_valide_france"]).sum()
-    print(f"\nAnnonces hors perimetre France (departement_code invalide, ex. international) : {n_hors_france}")
+    print(f"\nAnnonces hors perimetre France (sans region, ex. Ile Maurice) : {n_hors_france}")
     if n_hors_france:
         print(df.loc[~df["departement_valide_france"], ["commune", "departement_nom", "type_bien"]].to_string())
 

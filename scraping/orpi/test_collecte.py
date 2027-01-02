@@ -120,9 +120,20 @@ def test_nettoyage_hors_de_france():
     import pandas as pd
     from nettoyage import nettoyer
     base = {c: None for c in ("dpe_classe_conso", "dpe_classe_emission", "description", "surface_habitable_m2", "prix")}
-    df = nettoyer(pd.DataFrame([base | {"id": i, "code_postal": cp, "departement_code": dep} for i, (cp, dep) in enumerate(
-        [("20247", None), ("01000", 1), (1000, 1), ("97118", 971), ("00000", 10000001), (None, None)])]))
-    assert df["departement_valide_france"].tolist() == [True, True, True, True, False, False]
+    df = nettoyer(pd.DataFrame([base | {"id": i, "code_postal": cp, "departement_code": dep, "region_nom": region}
+                                for i, (cp, dep, region) in enumerate([
+        ("20247", None, "Corse"), ("01000", 1, "Auvergne-Rhône-Alpes"), (1000, 1, "Auvergne-Rhône-Alpes"),
+        ("97419", None, "France d'outre-mer"), ("00000", 10000001, None), (None, None, None),
+        ("90306", 10000001, None), ("20166", None, None)])]))  # Ile Maurice, Italie : codes a 5 chiffres
+    assert df["departement_valide_france"].tolist() == [True] * 4 + [False] * 4
+
+
+def test_charger_brut_separateur_unicode(tmp_path):
+    from nettoyage import charger_brut
+    lot = [{"id": 1, "description": "Séjour\u2028Cuisine\u2029Jardin\u0085"}, {"id": 2, "description": "T2"}]
+    fichier = tmp_path / "brut.jsonl"
+    fichier.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in lot) + "\n", encoding="utf-8")
+    assert charger_brut(fichier).to_dict("records") == lot
 
 
 # --- Action OVHcloud ---
